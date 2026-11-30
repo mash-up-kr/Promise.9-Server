@@ -1,5 +1,5 @@
 {
-  "id": "d188a147-64f1-4707-9e00-3cfee33564b5",
+  "id": "8fd08afd-1d31-42df-9be1-7568bae81c46",
   "prevId": "172ba1a1-19a0-4554-a775-57b7a500d9a1",
   "version": "7",
   "dialect": "postgresql",
@@ -459,12 +459,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "custom_title": {
-          "name": "custom_title",
-          "type": "varchar(512)",
-          "primaryKey": false,
-          "notNull": false
-        },
         "metadata": {
           "name": "metadata",
           "type": "jsonb",
@@ -693,7 +687,7 @@
           "name": "links_title_search_trgm_idx",
           "columns": [
             {
-              "expression": "regexp_replace(lower(coalesce(coalesce(\"custom_title\", \"title\")::text, '')), '[[:space:]]', '', 'g') gin_trgm_ops",
+              "expression": "regexp_replace(lower(coalesce(\"title\"::text, '')), '[[:space:]]', '', 'g') gin_trgm_ops",
               "asc": true,
               "isExpression": true,
               "nulls": "last"
@@ -1166,6 +1160,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "push_token_id": {
+          "name": "push_token_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "varchar(20)",
@@ -1216,6 +1216,21 @@
           "method": "btree",
           "with": {}
         },
+        "push_histories_push_token_id_idx": {
+          "name": "push_histories_push_token_id_idx",
+          "columns": [
+            {
+              "expression": "push_token_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "push_histories_status_updated_at_idx": {
           "name": "push_histories_status_updated_at_idx",
           "columns": [
@@ -1239,6 +1254,19 @@
         }
       },
       "foreignKeys": {
+        "push_histories_push_token_id_push_tokens_id_fk": {
+          "name": "push_histories_push_token_id_push_tokens_id_fk",
+          "tableFrom": "push_histories",
+          "tableTo": "push_tokens",
+          "columnsFrom": [
+            "push_token_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
         "push_histories_link_owner_fk": {
           "name": "push_histories_link_owner_fk",
           "tableFrom": "push_histories",
@@ -1256,7 +1284,17 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "push_histories_link_occurrence_token_unique": {
+          "name": "push_histories_link_occurrence_token_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "link_id",
+            "occurrence_id",
+            "push_token_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "push_histories_status_check": {
