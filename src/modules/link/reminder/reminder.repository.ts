@@ -72,7 +72,9 @@ export class ReminderRepository {
                 occurrenceId: links.reminderOccurrenceId,
                 reminderAt: links.reminderAt,
                 recipientEmail: users.email,
-                title: links.title,
+                title: sql<
+                    string | null
+                >`coalesce(${links.customTitle}, ${links.title})`,
                 originalUrl: links.originalUrl,
                 finalUrl: links.finalUrl,
                 createdAt: links.createdAt,
