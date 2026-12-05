@@ -43,6 +43,8 @@ API 명세, Swagger, controller endpoint, 실제 비즈니스 로직의 진행 �
 | `POST /folders`              |  O   |    O    |    O     |  O   | -                                         |
 | `PATCH /folders/{folderId}`  |  O   |    O    |    O     |  O   | -                                         |
 | `DELETE /folders/{folderId}` |  O   |    O    |    O     |  O   | -                                         |
+| `GET /shared-folders/{shareToken}/save-status` | O | O | O | O | - |
+| `POST /shared-folders/{shareToken}/save` | O | O | O | O | - |
 
 ## 추천
 
