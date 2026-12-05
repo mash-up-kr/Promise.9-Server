@@ -205,6 +205,7 @@ describe('User API: 계정 UTM', () => {
                 email: 'user@example.com',
                 provider: 'google',
                 createdAt: '2026-10-15T00:00:00.000Z',
+                appTutorialFinishedAt: null,
             },
         })
     })
@@ -228,6 +229,7 @@ describe('User API: 계정 UTM', () => {
                 email: 'user@example.com',
                 provider: 'google',
                 createdAt: '2026-10-15T00:00:00.000Z',
+                appTutorialFinishedAt: null,
             },
         })
     })
@@ -291,6 +293,7 @@ describe('User API: 계정 UTM', () => {
                 email: 'user@example.com',
                 provider: 'unknown',
                 createdAt: '2026-10-15T00:00:00.000Z',
+                appTutorialFinishedAt: null,
             },
         })
     })
@@ -302,7 +305,13 @@ describe('User API: 계정 UTM', () => {
         )
         const schemas = document.components?.schemas
         expect(schemas?.MeResponseDto).toMatchObject({
-            required: ['userId', 'email', 'provider', 'createdAt'],
+            required: [
+                'userId',
+                'email',
+                'provider',
+                'createdAt',
+                'appTutorialFinishedAt',
+            ],
         })
         expect(schemas?.MeResponseDto).toHaveProperty('properties.userId')
         expect(schemas?.MeResponseDto).not.toHaveProperty('properties.utm')
