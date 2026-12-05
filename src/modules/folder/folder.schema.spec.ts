@@ -1,4 +1,5 @@
 import { getTableColumns } from 'drizzle-orm'
+import { getTableConfig } from 'drizzle-orm/pg-core'
 
 import { folders } from './folder.schema'
 
@@ -8,5 +9,14 @@ describe('folders 스키마', () => {
 
         expect(columns.shareToken.notNull).toBe(false)
         expect(columns.sharedAt.notNull).toBe(false)
+    })
+
+    it('같은 이름의 폴더를 허용하도록 이름 유일 인덱스를 두지 않는다', () => {
+        const { indexes } = getTableConfig(folders)
+        const unique = indexes.filter((index) => index.config.unique)
+
+        expect(unique.map((index) => index.config.name)).toEqual([
+            'folders_share_token_idx',
+        ])
     })
 })
