@@ -2,7 +2,7 @@
 
 > [API 명세 인덱스](./api-spec.md) · [공통 응답](./common.md)
 
-세 API 모두 JWT 인증이 필요하며 사용자 ID는 토큰에서 얻는다.
+이 문서의 API는 모두 JWT 인증이 필요하며 사용자 ID는 토큰에서 얻는다.
 
 기기별 푸시 토큰 등록·갱신과 로그아웃 시 삭제는 [푸시 토큰 API](./push-token.md)를 참고한다.
 
@@ -24,12 +24,37 @@ Authorization: Bearer <accessToken>
         "userId": 1,
         "email": "user@example.com",
         "provider": "google",
-        "createdAt": "2026-07-13T00:00:00.000Z"
+        "createdAt": "2026-07-13T00:00:00.000Z",
+        "appTutorialFinishedAt": null
     }
 }
 ```
 
 설정 화면에서 이메일 등 회원 정보를 조회한다. 응답에는 UTM을 포함하지 않는다.
+
+`appTutorialFinishedAt`은 앱 튜토리얼을 끝내거나 건너뛴 시각이다. `null`이면 아직 보지 않은 사용자다. 이 필드가 생기기 전에 가입한 회원은 마이그레이션(`0021`)에서 가입 시각으로 채워 두었으므로 튜토리얼 대상이 아니다.
+
+**오류**: `401` 인증 실패, `404 / 960001` 존재하지 않거나 탈퇴한 계정.
+
+## 앱 튜토리얼 완료 기록
+
+```http
+PUT /users/me/app-tutorial
+Authorization: Bearer <accessToken>
+```
+
+튜토리얼을 끝냈거나 건너뛰었을 때 부른다. 본문은 없다. 기기가 아니라 서버에 남기므로 앱을 지웠다 깔거나 다른 기기에서 열어도 다시 뜨지 않는다. 여러 번 불러도 처음 기록한 시각을 그대로 돌려준다.
+
+**Response `200`**
+
+```json
+{
+    "success": true,
+    "data": {
+        "appTutorialFinishedAt": "2026-12-03T09:41:00.000Z"
+    }
+}
+```
 
 **오류**: `401` 인증 실패, `404 / 960001` 존재하지 않거나 탈퇴한 계정.
 
@@ -84,9 +109,9 @@ Content-Type: application/json
 }
 ```
 
-| 필드 | 검증 |
-| --- | --- |
-| `touch_id` | 필수. 앞뒤 공백 제거 후 1~128자 |
+| 필드          | 검증                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------- |
+| `touch_id`    | 필수. 앞뒤 공백 제거 후 1~128자                                                          |
 | `captured_at` | 필수. UTC ISO 8601 시각(`Z`), 밀리초 형식으로 정규화. 서버보다 최대 5분 앞선 값까지 허용 |
 | UTM 다섯 필드 | 문자열 또는 `null`. 앞뒤 공백 제거 후 최대 512자. 생략·빈 문자열은 `null`, 대소문자 유지 |
 
@@ -94,10 +119,10 @@ Content-Type: application/json
 
 **Response `200`** — 공통 응답의 `data`:
 
-| 필드 | 타입·동작 |
-| --- | --- |
-| `userId` | 회원 ID, number |
-| `utm` | `MarketingTouch \| null`. 동기화 후 계정에 저장된 최근 접점 |
+| 필드     | 타입·동작                                                   |
+| -------- | ----------------------------------------------------------- |
+| `userId` | 회원 ID, number                                             |
+| `utm`    | `MarketingTouch \| null`. 동기화 후 계정에 저장된 최근 접점 |
 
 첫 유효 접점은 DB의 최초·최근 접점 양쪽에 저장한다. 이후 최초 접점은 보존하고, 더 최근 `captured_at`의 접점으로만 최근 접점 전체를 교체한다. `GET /users/me/attribution`과 `PATCH /users/me/attribution`은 최근 접점만 `utm`으로 반환한다.
 

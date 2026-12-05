@@ -16,6 +16,7 @@ erDiagram
     varchar email UK
     jsonb first_marketing_touch
     jsonb last_marketing_touch
+    timestamptz app_tutorial_finished_at
     timestamptz created_at
     timestamptz updated_at
     timestamptz deleted_at
@@ -50,6 +51,7 @@ erDiagram
 | email | varchar | Y | 설정 화면에 표시할 대표 이메일 |
 | first_marketing_touch | jsonb | N | 계정에 처음 저장된 유효 마케팅 접점. 이후 보존 |
 | last_marketing_touch | jsonb | N | 수집 시각이 가장 최근인 마케팅 접점 |
+| app_tutorial_finished_at | timestamptz | N | 앱 튜토리얼을 끝내거나 건너뛴 일시. 처음 값만 남긴다. 컬럼 추가 전 회원은 `created_at`으로 채움 |
 | created_at | timestamptz | Y | 회원 생성 일시 |
 | updated_at | timestamptz | Y | 회원 정보 수정 일시 |
 | deleted_at | timestamptz | N | 회원 탈퇴 또는 소프트 삭제 일시 |
