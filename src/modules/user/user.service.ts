@@ -17,6 +17,11 @@ export interface MeResponse {
     email: string
     provider: string
     createdAt: Date
+    appTutorialFinishedAt: Date | null
+}
+
+export interface AppTutorialResponse {
+    appTutorialFinishedAt: Date
 }
 
 @Injectable()
@@ -41,7 +46,20 @@ export class UserService {
             email: user.email,
             provider: socialAccount?.provider ?? 'unknown',
             createdAt: user.createdAt,
+            appTutorialFinishedAt: user.appTutorialFinishedAt ?? null,
         }
+    }
+
+    // 튜토리얼을 끝냈거나 건너뛴 것을 서버에 남겨 기기를 바꿔도 다시 띄우지 않게 한다.
+    async finishAppTutorial(userId: number): Promise<AppTutorialResponse> {
+        const finishedAt =
+            await this.userRepository.markAppTutorialFinished(userId)
+
+        if (!finishedAt) {
+            throw new BaseException(USER_ERROR.NOT_FOUND)
+        }
+
+        return { appTutorialFinishedAt: finishedAt }
     }
 
     async getAttribution(userId: number): Promise<UserAttributionResponse> {

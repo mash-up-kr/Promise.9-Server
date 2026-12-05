@@ -8,7 +8,7 @@ import {
 } from '../../common/swagger/api-response.decorator'
 import { AUTH_ERROR } from '../auth/auth-error.constant'
 
-import { MeResponseDto } from './dto/user.response.dto'
+import { AppTutorialResponseDto, MeResponseDto } from './dto/user.response.dto'
 import {
     MarketingTouchDto,
     UserAttributionResponseDto,
@@ -20,6 +20,7 @@ const ME_RESPONSE_EXAMPLE = {
     email: 'user@example.com',
     provider: 'google',
     createdAt: '2026-07-13T09:41:00.000Z',
+    appTutorialFinishedAt: null,
 }
 
 export const ApiGetMe = () =>
@@ -28,6 +29,20 @@ export const ApiGetMe = () =>
         ApiCommonResponse(MeResponseDto, {
             description: '조회 성공',
             dataExample: ME_RESPONSE_EXAMPLE,
+        }),
+        ApiCommonErrorResponses(AUTH_ERROR.INVALID_TOKEN, USER_ERROR.NOT_FOUND),
+    )
+
+export const ApiFinishAppTutorial = () =>
+    applyDecorators(
+        ApiOperation({
+            summary: '앱 튜토리얼 완료 기록',
+            description:
+                '튜토리얼을 끝냈거나 건너뛰면 부른다. 본문은 없다. 여러 번 불러도 처음 기록한 시각을 그대로 돌려준다.',
+        }),
+        ApiCommonResponse(AppTutorialResponseDto, {
+            description: '기록된 완료 시각',
+            dataExample: { appTutorialFinishedAt: '2026-12-03T09:41:00.000Z' },
         }),
         ApiCommonErrorResponses(AUTH_ERROR.INVALID_TOKEN, USER_ERROR.NOT_FOUND),
     )

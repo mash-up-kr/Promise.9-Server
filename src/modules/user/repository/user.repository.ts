@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 
 import { BaseException } from '../../../common/exception/base.exception'
 import {
@@ -29,6 +29,19 @@ export class UserRepository {
         return this.db.query.users.findFirst({
             where: and(eq(users.id, userId), isNull(users.deletedAt)),
         })
+    }
+
+    // 앱 튜토리얼 완료 시각을 남긴다. 이미 있으면 처음 값을 그대로 두고, 탈퇴했거나 없는 회원이면 undefined.
+    async markAppTutorialFinished(userId: number): Promise<Date | undefined> {
+        const [row] = await this.db
+            .update(users)
+            .set({
+                appTutorialFinishedAt: sql`coalesce(${users.appTutorialFinishedAt}, now())`,
+            })
+            .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+            .returning({ appTutorialFinishedAt: users.appTutorialFinishedAt })
+
+        return row?.appTutorialFinishedAt ?? undefined
     }
 
     async syncAttribution(userId: number, touch: MarketingTouch) {
