@@ -8,10 +8,17 @@ import { FolderController } from './folder.controller'
 import { FolderRepository } from './folder.repository'
 import { FolderService } from './folder.service'
 import { SharedFolderController } from './shared-folder.controller'
+import { SharedFolderRepository } from './shared-folder.repository'
+import { SharedFolderService } from './shared-folder.service'
 
 @Module({
     imports: [DatabaseModule, LinkModule, AuthModule],
     controllers: [FolderController, SharedFolderController],
-    providers: [FolderService, FolderRepository],
+    providers: [
+        FolderService,
+        FolderRepository,
+        SharedFolderService,
+        SharedFolderRepository,
+    ],
 })
 export class FolderModule {}
