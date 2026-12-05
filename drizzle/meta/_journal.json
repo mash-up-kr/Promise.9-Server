@@ -155,6 +155,13 @@
       "when": 1796472315229,
       "tag": "0021_user_app_tutorial",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796472979134,
+      "tag": "0022_folder_name_duplicates_allowed",
+      "breakpoints": true
     }
   ]
 }
