@@ -1,0 +1,2 @@
+ALTER TABLE "folders" ADD COLUMN "source_folder_id" bigint;--> statement-breakpoint
+CREATE UNIQUE INDEX "folders_user_id_source_folder_id_idx" ON "folders" USING btree ("user_id","source_folder_id") WHERE "folders"."source_folder_id" is not null;

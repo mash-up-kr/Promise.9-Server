@@ -17,6 +17,7 @@ describe('folders 스키마', () => {
 
         expect(unique.map((index) => index.config.name)).toEqual([
             'folders_share_token_idx',
+            'folders_user_id_source_folder_id_idx',
         ])
     })
 })

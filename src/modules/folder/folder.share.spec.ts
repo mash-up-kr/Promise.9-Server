@@ -15,6 +15,7 @@ const baseRow = (overrides: Partial<FolderRow> = {}): FolderRow => ({
     sortOrder: null,
     shareToken: null,
     sharedAt: null,
+    sourceFolderId: null,
     viewCount: 0,
     createdAt: new Date('2026-11-01T00:00:00Z'),
     updatedAt: new Date('2026-11-01T00:00:00Z'),

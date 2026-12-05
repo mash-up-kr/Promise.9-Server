@@ -1,3 +1,4 @@
+import { isNotNull } from 'drizzle-orm'
 import {
     bigint,
     index,
@@ -32,6 +33,9 @@ export const folders = pgTable(
         shareToken: varchar({ length: SHARE_TOKEN_LENGTH }),
         // 공유를 처음 켠 시각. 공유를 끄면 비운다.
         sharedAt: timestamp({ withTimezone: true }),
+        // 공유 폴더를 저장해 만든 복사본이면 원본 폴더 ID. 같은 폴더를 두 번 저장하지 않게 한다.
+        // 원본이 지워져도 복사본은 남아야 하므로 FK 는 걸지 않는다.
+        sourceFolderId: bigint({ mode: 'number' }),
         viewCount: integer().notNull().default(0),
         createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
         updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -42,6 +46,10 @@ export const folders = pgTable(
         index('folders_user_id_idx').on(table.userId),
         // 공유 토큰은 전체에서 유일해야 링크 하나가 폴더 하나만 가리킨다.
         uniqueIndex('folders_share_token_idx').on(table.shareToken),
+        // 한 사용자는 같은 원본 폴더의 복사본을 하나만 가진다.
+        uniqueIndex('folders_user_id_source_folder_id_idx')
+            .on(table.userId, table.sourceFolderId)
+            .where(isNotNull(table.sourceFolderId)),
     ],
 )
 
