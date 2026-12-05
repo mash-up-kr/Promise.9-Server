@@ -90,6 +90,16 @@ export const sharedFolderQuerySchema = z
     .strict()
 export type SharedFolderQueryInput = z.infer<typeof sharedFolderQuerySchema>
 
+// 공유 폴더 저장: 이미 저장한 링크를 원래 자리에 둘지(skip), 새 폴더로 옮길지(move)
+export const DUPLICATE_LINK_MODES = ['skip', 'move'] as const
+export type DuplicateLinkMode = (typeof DUPLICATE_LINK_MODES)[number]
+export const saveSharedFolderSchema = z
+    .object({
+        duplicateLinks: z.enum(DUPLICATE_LINK_MODES).optional().default('skip'),
+    })
+    .strict()
+export type SaveSharedFolderInput = z.infer<typeof saveSharedFolderSchema>
+
 // 폴더 순서 편집: 원하는 최종 순서대로 나열한 folderId 전체 배열을 받는다.
 // (사용자 폴더 수가 적어 전체를 통째로 다시 쓰는 방식으로 순서를 확정한다)
 export const reorderFoldersSchema = z.object({
