@@ -76,6 +76,21 @@ export class LinkService {
         }
     }
 
+    // 공유 폴더에서 복사했지만 원본 분석이 끝나지 않았던 링크를 새로 분석한다.
+    // 저장 응답을 막지 않도록 dispatcher 에 넘기기만 한다.
+    analyzeCopiedLinks(
+        userId: number,
+        copied: ReadonlyArray<{ linkId: number; url: string }>,
+    ): void {
+        for (const link of copied) {
+            this.linkAnalysisDispatcher.dispatch({
+                linkId: link.linkId,
+                userId,
+                url: link.url,
+            })
+        }
+    }
+
     async detail(userId: number, linkId: number) {
         const link = await this.getOwnedLink(userId, linkId)
         const [folder, tagRows] = await Promise.all([
