@@ -91,6 +91,8 @@ const LIST_FOLDERS_RESPONSE_EXAMPLE = {
             linkCount: 12,
             viewCount: 24,
             lastSavedAt: TIMESTAMP_EXAMPLE,
+            isShared: true,
+            sharedAt: TIMESTAMP_EXAMPLE,
         },
         {
             folderId: 4,
@@ -99,6 +101,8 @@ const LIST_FOLDERS_RESPONSE_EXAMPLE = {
             linkCount: 8,
             viewCount: 11,
             lastSavedAt: '2026-07-12T03:20:00.000Z',
+            isShared: false,
+            sharedAt: null,
         },
     ],
 }

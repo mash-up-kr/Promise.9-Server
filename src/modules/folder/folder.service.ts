@@ -58,6 +58,9 @@ export class FolderService {
             linkCount: linkCounts.get(folder.id) ?? 0,
             viewCount: folder.viewCount,
             lastSavedAt: lastSavedAtByFolder.get(folder.id) ?? null,
+            // 목록에는 토큰을 싣지 않고 공유 중인지만 알린다. 링크 복사는 폴더 상세에서 한다.
+            isShared: folder.shareToken !== null,
+            sharedAt: folder.sharedAt,
         }))
 
         const ordered = input.lastSavedAt

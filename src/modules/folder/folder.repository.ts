@@ -42,6 +42,8 @@ export class FolderRepository {
                 name: folders.name,
                 color: folders.color,
                 viewCount: folders.viewCount,
+                shareToken: folders.shareToken,
+                sharedAt: folders.sharedAt,
             })
             .from(folders)
             .where(eq(folders.userId, userId))
