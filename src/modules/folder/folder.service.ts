@@ -29,9 +29,8 @@ export class FolderService {
         return { colors: [...FOLDER_COLORS] }
     }
 
+    // 같은 이름도 만들 수 있다. 폴더 수 한도(30개)는 repository 가 트랜잭션 안에서 확인한다.
     async create(userId: number, input: CreateFolderInput) {
-        await this.assertActiveNameAvailable(userId, input.folderName)
-
         const row = await this.folderRepository.insert({
             userId,
             name: input.folderName,
@@ -109,17 +108,9 @@ export class FolderService {
         }
     }
 
-    // 이름·색상 중 넘어온 값만 부분 수정. (이름을 바꿀 때만 중복 검사)
+    // 이름·색상 중 넘어온 값만 부분 수정. 다른 폴더와 이름이 같아도 된다.
     async update(userId: number, folderId: number, input: UpdateFolderInput) {
         await this.getOwnedFolder(userId, folderId)
-
-        if (input.folderName !== undefined) {
-            await this.assertActiveNameAvailable(
-                userId,
-                input.folderName,
-                folderId,
-            )
-        }
 
         // 넘어온 필드만 반영 (undefined는 무시해 기존 값 유지)
         const changes = {
@@ -188,24 +179,6 @@ export class FolderService {
     async disableShare(userId: number, folderId: number) {
         await this.getOwnedFolder(userId, folderId)
         await this.folderRepository.clearShareToken(userId, folderId)
-    }
-
-    // 활성 폴더(deleted_at IS NULL) 기준 폴더명 중복을 사전 검증한다. (rename 시 자기 자신 제외)
-    // 최종 보장은 partial unique index가 하고, 이 조회는 친절한 도메인 에러용 fast-path다.
-    private async assertActiveNameAvailable(
-        userId: number,
-        name: string,
-        excludeFolderId?: number,
-    ) {
-        const existing = await this.folderRepository.findActiveByName(
-            userId,
-            name,
-            excludeFolderId,
-        )
-
-        if (existing) {
-            throw new BaseException(FOLDER_ERROR.NAME_DUPLICATE)
-        }
     }
 
     // folders row를 API 응답용 폴더 요약(색상 포함)으로 변환한다. (응답 필드명 계약의 단일 출처)
