@@ -4,14 +4,11 @@ import { BaseException } from '../../common/exception/base.exception'
 import { LinkService } from '../link/link.service'
 
 import { SaveSharedFolderInput } from './dto/folder.dto'
-import { FOLDER_MAX_COUNT } from './folder.constants'
+import { ANALYZED_LINK_STATUSES, FOLDER_MAX_COUNT } from './folder.constants'
 import { FolderRepository } from './folder.repository'
 import { FolderRow } from './folder.schema'
 import { FOLDER_ERROR } from './folder-error.constant'
 import { SharedFolderRepository } from './shared-folder.repository'
-
-// 분석이 끝난 링크는 요약과 태그를 그대로 복사하고, 그렇지 않은 링크만 다시 분석한다.
-const ANALYZED_STATUSES = new Set(['SUCCESS', 'NEEDS_REVIEW'])
 
 export interface SaveStatusResponse {
     isOwner: boolean
@@ -95,7 +92,7 @@ export class SharedFolderService {
             )
 
         const needsAnalysis = copiedLinks
-            .filter((link) => !ANALYZED_STATUSES.has(link.aiSummaryStatus))
+            .filter((link) => !ANALYZED_LINK_STATUSES.has(link.aiSummaryStatus))
             .map(({ linkId, url }) => ({ linkId, url }))
         if (needsAnalysis.length > 0) {
             this.linkService.analyzeCopiedLinks(userId, needsAnalysis)

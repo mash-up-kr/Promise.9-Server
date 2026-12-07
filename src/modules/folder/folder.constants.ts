@@ -4,6 +4,12 @@ export const FOLDER_NAME_MAX_LENGTH = 255
 // 사용자 한 명이 가질 수 있는 폴더 수 (정책 docs/policy/folder.md 1절)
 export const FOLDER_MAX_COUNT = 30
 
+// 공유 폴더 복사 시 요약과 태그를 그대로 쓰는 분석 상태. 나머지는 PENDING 으로 넣고 다시 분석한다.
+export const ANALYZED_LINK_STATUSES: ReadonlySet<string> = new Set([
+    'SUCCESS',
+    'NEEDS_REVIEW',
+])
+
 // 사용자가 생성/수정할 수 없는 예약 폴더 이름
 export const RESERVED_FOLDER_NAMES = ['미분류']
 

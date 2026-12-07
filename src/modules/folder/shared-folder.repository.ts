@@ -9,6 +9,7 @@ import { links } from '../link/link.schema'
 import { tags } from '../link/tag.schema'
 
 import { DuplicateLinkMode } from './dto/folder.dto'
+import { ANALYZED_LINK_STATUSES } from './folder.constants'
 import { FolderRepository } from './folder.repository'
 import { FolderRow, folders } from './folder.schema'
 
@@ -255,10 +256,14 @@ export class SharedFolderRepository {
             const rows = await tx
                 .insert(links)
                 .values(
+                    // 분석이 끝나지 않은 링크는 다시 분석하므로 실패 상태를 물려받지 않게 PENDING 으로 넣는다.
                     chunk.map(({ id: _sourceId, ...link }) => ({
                         ...link,
                         userId,
                         folderId,
+                        ...(!ANALYZED_LINK_STATUSES.has(
+                            link.aiSummaryStatus,
+                        ) && { aiSummaryStatus: 'PENDING' }),
                     })),
                 )
                 .returning({

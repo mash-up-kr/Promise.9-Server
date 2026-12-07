@@ -235,6 +235,29 @@ describe('공유 폴더 저장 (PostgreSQL)', () => {
         ])
     })
 
+    it('원본 분석이 실패한 링크는 PENDING 으로 복사해 다시 분석한다', async () => {
+        await db
+            .update(links)
+            .set({ aiSummaryStatus: 'FAILED' })
+            .where(
+                and(
+                    eq(links.userId, ownerId),
+                    eq(links.originalUrl, 'https://b.example.com'),
+                ),
+            )
+
+        await service.save(viewerId, token(), { duplicateLinks: 'skip' })
+
+        const copied = await viewerLinks()
+        expect(copied.map((link) => link.aiSummaryStatus)).toEqual([
+            'SUCCESS',
+            'PENDING',
+        ])
+        expect(analyzeCopiedLinks).toHaveBeenCalledWith(viewerId, [
+            { linkId: copied[1].id, url: 'https://b.example.com' },
+        ])
+    })
+
     it('같은 폴더를 다시 저장하면 새로 만들지 않고 기존 복사본을 알려 준다', async () => {
         const first = await service.save(viewerId, token(), {
             duplicateLinks: 'skip',
