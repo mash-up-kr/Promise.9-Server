@@ -100,7 +100,7 @@ POST /auth/social
 > - `provider=google`: 현재 사용 가능
 > - `provider=kakao`: 계약만 제공하는 TODO. 현재 요청하면 `400 Bad Request`, `errorCode=950004`
 > - `idToken`: 클라이언트 SDK에서 발급받은 ID 토큰
-> - `isNewUser`: 신규 가입 여부 (온보딩 처리용)
+> - `isNewUser`: 이번 로그인으로 새로 가입했는지. 로그인 응답에서 한 번만 오므로 응답을 놓치면 다시 알 수 없다. 앱 튜토리얼을 띄울지는 이 값이 아니라 `GET /users/me`의 `appTutorialFinishedAt`으로 정한다([사용자 API](./user.md#앱-튜토리얼-완료-기록))
 
 ---
 

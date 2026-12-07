@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, Patch, Put, UseGuards } from '@nestjs/common'
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger'
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator'
@@ -6,7 +6,12 @@ import { AuthUser, JwtAuthGuard } from '../../common/guards/jwt-auth.guard'
 import { ZodValidationPipe } from '../../common/pipe/zod-validation.pipe'
 
 import { UserService } from './user.service'
-import { ApiGetAttribution, ApiGetMe, ApiSyncAttribution } from './user.swagger'
+import {
+    ApiFinishAppTutorial,
+    ApiGetAttribution,
+    ApiGetMe,
+    ApiSyncAttribution,
+} from './user.swagger'
 import { MarketingTouch, marketingTouchSchema } from './user-attribution'
 
 @ApiTags('User')
@@ -20,6 +25,12 @@ export class UserController {
     @ApiGetMe()
     async getMe(@CurrentUser() user: AuthUser) {
         return this.userService.getMe(user.userId)
+    }
+
+    @Put('me/app-tutorial')
+    @ApiFinishAppTutorial()
+    finishAppTutorial(@CurrentUser() user: AuthUser) {
+        return this.userService.finishAppTutorial(user.userId)
     }
 
     @Get('me/attribution')

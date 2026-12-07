@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common'
-import { and, eq, isNull, ne, sql } from 'drizzle-orm'
+import { and, count, eq, isNull, sql } from 'drizzle-orm'
 
 import { BaseException } from '../../common/exception/base.exception'
-import { DatabaseService } from '../../config/database/database.service'
+import {
+    DatabaseService,
+    DbExecutor,
+} from '../../config/database/database.service'
 import { links } from '../link/link.schema'
+import { users } from '../user/schema/user.schema'
 
+import { FOLDER_MAX_COUNT } from './folder.constants'
 import { FolderRow, folders } from './folder.schema'
 import { FOLDER_ERROR } from './folder-error.constant'
 
@@ -23,12 +28,42 @@ export class FolderRepository {
         return this.databaseService.db
     }
 
+    // 폴더 수 한도 안에서만 만든다. 회원 row 를 FOR UPDATE 로 잠가 같은 사용자의
+    // 동시 생성이 한도를 함께 넘지 못하게 하고, 넘으면 LIMIT_EXCEEDED 를 던진다.
     async insert(values: { userId: number; name: string; color: string }) {
-        const [row] = await this.throwOnDuplicateName(() =>
-            this.db.insert(folders).values(values).returning(),
-        )
+        return this.db.transaction(async (tx) => {
+            await this.lockFolderCount(tx, values.userId)
 
-        return row
+            const [row] = await tx.insert(folders).values(values).returning()
+
+            return row
+        })
+    }
+
+    // 회원 row 를 잠그고 폴더가 한도에 닿았는지 확인한다. 한도면 예외를 던진다.
+    // 공유 폴더 저장처럼 한도일 때 다른 길로 가야 하면 throwOnLimit=false 로 결과만 받는다.
+    async lockFolderCount(
+        tx: DbExecutor,
+        userId: number,
+        throwOnLimit = true,
+    ): Promise<{ limitReached: boolean }> {
+        await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.id, userId))
+            .for('update')
+
+        const [{ value }] = await tx
+            .select({ value: count() })
+            .from(folders)
+            .where(and(eq(folders.userId, userId), isNull(folders.deletedAt)))
+        const limitReached = value >= FOLDER_MAX_COUNT
+
+        if (limitReached && throwOnLimit) {
+            throw new BaseException(FOLDER_ERROR.LIMIT_EXCEEDED)
+        }
+
+        return { limitReached }
     }
 
     // 유저 폴더 목록을 저장된 순서(sortOrder)대로 조회한다. 순서를 편집한 적이 없으면
@@ -42,6 +77,8 @@ export class FolderRepository {
                 name: folders.name,
                 color: folders.color,
                 viewCount: folders.viewCount,
+                shareToken: folders.shareToken,
+                sharedAt: folders.sharedAt,
             })
             .from(folders)
             .where(eq(folders.userId, userId))
@@ -108,41 +145,12 @@ export class FolderRepository {
         return row
     }
 
-    // 활성 폴더(deleted_at IS NULL) 중 동일 이름이 있는지 조회한다 (rename 시 자기 자신 제외).
-    async findActiveByName(
-        userId: number,
-        name: string,
-        excludeFolderId?: number,
-    ): Promise<Pick<FolderRow, 'id'> | undefined> {
-        const conditions = [
-            eq(folders.userId, userId),
-            eq(folders.name, name),
-            isNull(folders.deletedAt),
-        ]
-
-        if (excludeFolderId !== undefined) {
-            conditions.push(ne(folders.id, excludeFolderId))
-        }
-
-        const [row] = await this.db
-            .select({ id: folders.id })
-            .from(folders)
-            .where(and(...conditions))
-            .limit(1)
-
-        return row
-    }
-
     async update(userId: number, folderId: number, changes: FolderChanges) {
-        const [row] = await this.throwOnDuplicateName(() =>
-            this.db
-                .update(folders)
-                .set(changes)
-                .where(
-                    and(eq(folders.id, folderId), eq(folders.userId, userId)),
-                )
-                .returning(),
-        )
+        const [row] = await this.db
+            .update(folders)
+            .set(changes)
+            .where(and(eq(folders.id, folderId), eq(folders.userId, userId)))
+            .returning()
 
         return row
     }
@@ -212,21 +220,5 @@ export class FolderRepository {
             .update(folders)
             .set({ shareToken: null, sharedAt: null, updatedAt: new Date() })
             .where(and(eq(folders.id, folderId), eq(folders.userId, userId)))
-    }
-
-    // 동시 요청 경합으로 unique index를 위반할 때 나는 23505를 도메인 예외로 변환한다.
-    private async throwOnDuplicateName<T>(run: () => Promise<T>): Promise<T> {
-        try {
-            return await run()
-        } catch (error) {
-            if (
-                error instanceof Error &&
-                'code' in error &&
-                error.code === '23505'
-            ) {
-                throw new BaseException(FOLDER_ERROR.NAME_DUPLICATE)
-            }
-            throw error
-        }
     }
 }

@@ -145,6 +145,18 @@ export class FolderListItemDto {
             '해당 폴더에 마지막으로 링크를 저장한 시각. 활성 링크가 없으면 null',
     })
     lastSavedAt!: string | null
+
+    @ApiProperty({ example: true, description: '지금 공유 중인지' })
+    isShared!: boolean
+
+    @ApiProperty({
+        type: String,
+        format: 'date-time',
+        example: TIMESTAMP_EXAMPLE,
+        nullable: true,
+        description: '공유를 처음 켠 시각 (공유 중이 아니면 null)',
+    })
+    sharedAt!: string | null
 }
 
 export class ListFoldersResponseDto {

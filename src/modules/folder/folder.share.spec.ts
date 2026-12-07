@@ -15,6 +15,7 @@ const baseRow = (overrides: Partial<FolderRow> = {}): FolderRow => ({
     sortOrder: null,
     shareToken: null,
     sharedAt: null,
+    sourceFolderId: null,
     viewCount: 0,
     createdAt: new Date('2026-11-01T00:00:00Z'),
     updatedAt: new Date('2026-11-01T00:00:00Z'),
@@ -165,5 +166,38 @@ describe('FolderService 상세의 공유 정보', () => {
         await expect(service.get(3, 7)).resolves.toEqual(
             expect.objectContaining({ shareToken: 'abc', sharedAt }),
         )
+    })
+})
+
+describe('FolderService 목록의 공유 여부', () => {
+    it('폴더마다 공유 중인지와 공유를 켠 시각을 알려 준다', async () => {
+        const sharedAt = new Date('2026-11-02T00:00:00Z')
+        const service = new FolderService(
+            {
+                listByUser: jest
+                    .fn()
+                    .mockResolvedValue([
+                        { ...baseRow({ shareToken: 'abc', sharedAt }) },
+                        { ...baseRow({ id: 8, name: '혼자 보는 폴더' }) },
+                    ]),
+            } as unknown as FolderRepository,
+            {
+                getSystemFolderCounts: jest.fn().mockResolvedValue({}),
+                countActiveByFolder: jest.fn().mockResolvedValue(new Map()),
+                lastSavedAtByFolder: jest.fn().mockResolvedValue(new Map()),
+            } as unknown as LinkService,
+        )
+
+        const { folders } = await service.list(3, { lastSavedAt: false })
+
+        expect(folders).toEqual([
+            expect.objectContaining({ folderId: 7, isShared: true, sharedAt }),
+            expect.objectContaining({
+                folderId: 8,
+                isShared: false,
+                sharedAt: null,
+            }),
+        ])
+        expect(folders[0]).not.toHaveProperty('shareToken')
     })
 })

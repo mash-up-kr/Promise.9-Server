@@ -6,11 +6,6 @@ export const FOLDER_ERROR = {
         errorCode: 920001,
         message: '폴더를 찾을 수 없습니다.',
     },
-    NAME_DUPLICATE: {
-        code: HttpStatus.CONFLICT,
-        errorCode: 920002,
-        message: '이미 존재하는 폴더 이름입니다.',
-    },
     REORDER_MISMATCH: {
         code: HttpStatus.BAD_REQUEST,
         errorCode: 920003,
@@ -20,5 +15,10 @@ export const FOLDER_ERROR = {
         code: HttpStatus.NOT_FOUND,
         errorCode: 920004,
         message: '공유되지 않았거나 공유가 끝난 폴더입니다.',
+    },
+    LIMIT_EXCEEDED: {
+        code: HttpStatus.CONFLICT,
+        errorCode: 920005,
+        message: '폴더는 최대 30개까지 만들 수 있습니다.',
     },
 } as const

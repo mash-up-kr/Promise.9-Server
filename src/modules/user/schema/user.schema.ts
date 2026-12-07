@@ -18,6 +18,8 @@ export const users = pgTable(
         email: varchar({ length: 320 }).notNull(),
         firstMarketingTouch: jsonb().$type<MarketingTouch>(),
         lastMarketingTouch: jsonb().$type<MarketingTouch>(),
+        // 앱 튜토리얼을 끝내거나 건너뛴 시각. 비어 있으면 앱이 처음 진입할 때 튜토리얼을 띄운다.
+        appTutorialFinishedAt: timestamp({ withTimezone: true }),
         createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
         updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
         deletedAt: timestamp({ withTimezone: true }),

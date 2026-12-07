@@ -57,7 +57,7 @@ ${LINK_LIST_ITEMS_DESCRIPTION}
 `
 
 const CREATE_FOLDER_DESCRIPTION = `
-사용자가 소유할 실제 폴더 row를 생성합니다. 생성된 폴더에는 \`folderId\`가 부여됩니다. 폴더 이름 정책에 맞지 않는 요청은 거부합니다.
+사용자가 소유할 실제 폴더 row를 생성합니다. 생성된 폴더에는 \`folderId\`가 부여됩니다. 같은 이름의 폴더도 만들 수 있고, 폴더가 이미 30개면 \`409\`(\`920005\`)로 거부합니다.
 
 ${LINK_LIST_ITEMS_DESCRIPTION}
 `
@@ -91,6 +91,8 @@ const LIST_FOLDERS_RESPONSE_EXAMPLE = {
             linkCount: 12,
             viewCount: 24,
             lastSavedAt: TIMESTAMP_EXAMPLE,
+            isShared: true,
+            sharedAt: TIMESTAMP_EXAMPLE,
         },
         {
             folderId: 4,
@@ -99,6 +101,8 @@ const LIST_FOLDERS_RESPONSE_EXAMPLE = {
             linkCount: 8,
             viewCount: 11,
             lastSavedAt: '2026-07-12T03:20:00.000Z',
+            isShared: false,
+            sharedAt: null,
         },
     ],
 }
@@ -213,7 +217,7 @@ export const ApiCreateFolder = () =>
         ApiCommonErrorResponses(
             COMMON_ERROR.VALIDATION,
             AUTH_ERROR.INVALID_TOKEN,
-            FOLDER_ERROR.NAME_DUPLICATE,
+            FOLDER_ERROR.LIMIT_EXCEEDED,
         ),
     )
 
@@ -243,7 +247,6 @@ export const ApiUpdateFolder = () =>
             COMMON_ERROR.VALIDATION,
             AUTH_ERROR.INVALID_TOKEN,
             FOLDER_ERROR.NOT_FOUND,
-            FOLDER_ERROR.NAME_DUPLICATE,
         ),
     )
 
