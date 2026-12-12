@@ -69,7 +69,10 @@ PR 리뷰와 `main` 반영은 IAM이 강제하지 않는다. 기술적으로는 
 | 서비스 | 대상 리소스 | 허용 작업 |
 | --- | --- | --- |
 | SQS | 운영 `promise9-link-analysis` 큐 | `sqs:SendMessage`, `sqs:ReceiveMessage`, `sqs:DeleteMessage` |
+| SQS | 운영 `promise9-daily-batch` 큐 | `sqs:ReceiveMessage`, `sqs:DeleteMessage` |
 | SES | 서울 리전 `link-ding-dong.com` identity | `ses:SendEmail`, `ses:SendBulkEmail` |
+
+일일 배치 메시지 발행은 [EventBridge Scheduler](../deploy/daily-batch.md)의 실행 역할이 담당한다. 이 역할에는 배치 큐와 DLQ에 대한 `sqs:SendMessage` 권한이 있다.
 
 사용자와 정책은 `infra/lib/queue-stack.ts`의 `grantRuntimeAccess()`에서 관리한다.
 기존 사용자의 logical ID를 유지하기 위해 QueueStack에 두며, 사용자 이름은

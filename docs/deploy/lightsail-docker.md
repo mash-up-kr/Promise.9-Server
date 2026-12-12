@@ -94,6 +94,9 @@ TinyFish는 `TINY_FISH_API_KEYS` 또는 기존 `TINY_FISH_API_KEY` secret 중 �
 두 secret이 모두 있으면 배포 시 `TINY_FISH_API_KEYS`만 기록한다. 키 목록 변경은 다음
 배포·프로세스 재시작부터 반영된다.
 
+일일 만료 배치를 사용하려면 `SQS_DAILY_BATCH_QUEUE_URL` 시크릿에 `Promise9QueueStack`의
+`DailyBatchQueueUrl`을 등록한다. 설정 순서와 재처리 절차는 [링크 만료 배치](./daily-batch.md)를 따른다.
+
 ## 네트워크
 
 Lightsail public firewall은 CDK의 `Promise9LightsailStack`에서 관리한다. 현재 포트와 변경

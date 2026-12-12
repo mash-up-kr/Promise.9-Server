@@ -114,8 +114,7 @@ export class SystemFoldersDto {
 
     @ApiProperty({
         type: SystemFolderCountDto,
-        description:
-            '최근 삭제된 링크 수. 삭제된 폴더 수가 아니며 실제 folders row도 아님',
+        description: '삭제 후 30일(720시간)이 지나지 않은 링크 수',
     })
     recentlyDeleted!: SystemFolderCountDto
 }

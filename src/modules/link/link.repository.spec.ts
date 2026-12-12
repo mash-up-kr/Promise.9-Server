@@ -1,4 +1,4 @@
-import { SQL } from 'drizzle-orm'
+import { DrizzleQueryError, SQL } from 'drizzle-orm'
 import { PgDialect } from 'drizzle-orm/pg-core'
 
 import { BaseException } from '../../common/exception/base.exception'
@@ -37,9 +37,11 @@ describe('LinkRepository', () => {
 
     describe('insert', () => {
         it('선검사 이후 경합으로 unique 제약을 위반하면 기존 링크 ID와 함께 409로 변환한다', async () => {
-            const conflictError = Object.assign(new Error('duplicate key'), {
+            const cause = Object.assign(new Error('duplicate key'), {
                 code: '23505',
+                constraint_name: 'links_user_id_normalized_url_active_idx',
             })
+            const conflictError = new DrizzleQueryError('insert', [], cause)
             const insertQuery = {
                 values: jest.fn(),
                 returning: jest.fn().mockRejectedValue(conflictError),
@@ -64,8 +66,9 @@ describe('LinkRepository', () => {
 
             const result = repository.insert({
                 userId: 1,
-                normalizedUrl: 'https://example.com',
-            } as unknown as Parameters<LinkRepository['insert']>[0])
+                originalUrl: 'https://example.com',
+                normalizedUrl: 'https://example.com/',
+            })
 
             await expect(result).rejects.toMatchObject({
                 status: 409,
@@ -76,6 +79,31 @@ describe('LinkRepository', () => {
                     },
                 },
             })
+        })
+
+        it('다른 유니크 제약 위반은 중복 URL로 처리하지 않는다', async () => {
+            const cause = Object.assign(new Error('duplicate key'), {
+                code: '23505',
+                constraint_name: 'links_pkey',
+            })
+            const error = new DrizzleQueryError('insert', [], cause)
+            const db = {
+                insert: () => ({
+                    values: () => ({
+                        returning: jest.fn().mockRejectedValue(error),
+                    }),
+                }),
+            }
+            const repository = new LinkRepository({
+                db,
+            } as unknown as DatabaseService)
+            await expect(
+                repository.insert({
+                    userId: 1,
+                    originalUrl: 'https://example.com',
+                    normalizedUrl: 'https://example.com/',
+                }),
+            ).rejects.toBe(error)
         })
     })
 

@@ -47,6 +47,8 @@ export function normalizedSearchText(
     return sql<string>`regexp_replace(lower(${document}), '[[:space:]]', '', 'g')`
 }
 
+export const ACTIVE_LINK_URL_INDEX = 'links_user_id_normalized_url_active_idx'
+
 // 사용자가 저장한 링크. URL·수집 메타데이터·AI 요약·상태를 한 테이블에 통합한다(비정규화).
 // 같은 URL을 여러 사용자가 저장해도 행은 독립적으로 생성한다.
 // 상세 설계는 docs/database/tables/user_links.md 참조.
@@ -94,7 +96,7 @@ export const links = pgTable(
         // tags의 (link_id, user_id) 복합 FK 타겟 — 태그·링크 소유자 정합성 보장용
         unique('links_id_user_id_unique').on(table.id, table.userId),
         // 활성 링크는 (user_id, normalized_url) 유니크 — 사용자별 중복 저장 방지
-        uniqueIndex('links_user_id_normalized_url_active_idx')
+        uniqueIndex(ACTIVE_LINK_URL_INDEX)
             .on(table.userId, table.normalizedUrl)
             .where(sql`${table.deletedAt} is null`),
         // 내 링크 목록 최신순

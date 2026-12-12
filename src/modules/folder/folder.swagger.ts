@@ -37,7 +37,7 @@ const LINK_LIST_ITEMS_DESCRIPTION = `
 - 전체 링크: \`GET /links\`
 - 미분류 링크: \`GET /links?unassigned=true\`
 - 즐겨찾기 링크: \`GET /links?favorite=true\`
-- 최근 삭제된 링크: \`GET /links?deleted=true\` (기본 삭제 시각 최신순)
+- 최근 삭제된 링크: \`GET /links?deleted=true\` (삭제 후 30일 미만, 기본 삭제 시각 최신순)
 `
 
 const LIST_FOLDERS_DESCRIPTION = `

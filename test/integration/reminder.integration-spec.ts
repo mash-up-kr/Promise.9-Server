@@ -74,6 +74,12 @@ describe('ReminderRepository (PostgreSQL)', () => {
 
     afterEach(async () => {
         await db
+            .delete(pushHistories)
+            .where(inArray(pushHistories.userId, [userId, otherUserId]))
+        await db
+            .delete(emailHistories)
+            .where(inArray(emailHistories.userId, [userId, otherUserId]))
+        await db
             .delete(links)
             .where(inArray(links.userId, [userId, otherUserId]))
         await db.delete(users).where(inArray(users.id, [userId, otherUserId]))

@@ -111,10 +111,12 @@ describe('LinkService', () => {
         const linkRepository = {
             findOwned: jest.fn().mockResolvedValue({
                 id: 42,
+                userId: 3,
+                normalizedUrl: 'https://example.com/',
                 deletedAt: new Date('2026-11-01T00:00:00.000Z'),
                 reminderAt: new Date(reminderAt),
             }),
-            update: jest
+            restore: jest
                 .fn()
                 .mockResolvedValue({ id: 42, updatedAt: new Date() }),
         }
@@ -127,14 +129,8 @@ describe('LinkService', () => {
 
         await service.restore(3, 42)
 
-        expect(linkRepository.update).toHaveBeenCalledWith(
-            3,
-            42,
-            expect.objectContaining({ deletedAt: null }),
-        )
-        expect(linkRepository.update).toHaveBeenCalledWith(
-            3,
-            42,
+        expect(linkRepository.restore).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 42, userId: 3 }),
             expected === null
                 ? expect.objectContaining({ reminderAt: null })
                 : expect.not.objectContaining({ reminderAt: null }),

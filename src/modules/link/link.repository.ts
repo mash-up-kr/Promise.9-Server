@@ -5,6 +5,7 @@ import {
     Column,
     count,
     desc,
+    DrizzleQueryError,
     eq,
     getTableColumns,
     gt,
@@ -26,7 +27,12 @@ import { FolderRow, folders } from '../folder/folder.schema'
 import { FOLDER_ERROR } from '../folder/folder-error.constant'
 
 import { ListLinksQueryInput } from './dto/link.dto'
-import { LinkRow, links } from './link.schema'
+import { ACTIVE_LINK_URL_INDEX, LinkRow, links } from './link.schema'
+import {
+    buildLinkScopeConditions,
+    linkRetentionInterval,
+    recentlyDeletedCondition,
+} from './link-conditions'
 import { LINK_ERROR } from './link-error.constant'
 import { TagRow, tags } from './tag.schema'
 
@@ -153,8 +159,7 @@ export class LinkRepository {
     async insert(values: typeof links.$inferInsert): Promise<LinkRow> {
         const [row] = await this.throwOnDuplicateUrl(
             () => this.db.insert(links).values(values).returning(),
-            values.userId,
-            values.normalizedUrl,
+            values,
         )
 
         return row
@@ -164,35 +169,89 @@ export class LinkRepository {
     async findOwned(
         userId: number,
         linkId: number,
-        options: { includeDeleted?: boolean } = {},
+        options: { includeRecentlyDeleted?: boolean } = {},
     ): Promise<LinkRow | undefined> {
-        const conditions = [eq(links.id, linkId), eq(links.userId, userId)]
-
-        if (!options.includeDeleted) {
-            conditions.push(isNull(links.deletedAt))
-        }
+        const active = isNull(links.deletedAt)
 
         const [row] = await this.db
             .select()
             .from(links)
-            .where(and(...conditions))
+            .where(
+                and(
+                    eq(links.id, linkId),
+                    eq(links.userId, userId),
+                    options.includeRecentlyDeleted
+                        ? or(active, recentlyDeletedCondition)
+                        : active,
+                ),
+            )
             .limit(1)
 
         return row
     }
 
-    async update(
+    update(
         userId: number,
         linkId: number,
         patch: LinkUpdatePatch,
     ): Promise<LinkRow> {
+        return this.updateOwned(userId, linkId, patch, isNull(links.deletedAt))
+    }
+
+    restore(
+        link: Pick<LinkRow, 'id' | 'userId' | 'normalizedUrl'>,
+        patch: Pick<LinkUpdatePatch, 'updatedAt' | 'reminderAt'>,
+    ): Promise<LinkRow> {
+        return this.throwOnDuplicateUrl(
+            () =>
+                this.updateOwned(
+                    link.userId,
+                    link.id,
+                    { ...patch, deletedAt: null, folderId: null },
+                    recentlyDeletedCondition,
+                ),
+            link,
+        )
+    }
+
+    private async updateOwned(
+        userId: number,
+        linkId: number,
+        patch: LinkUpdatePatch,
+        stateCondition: SQL,
+    ): Promise<LinkRow> {
         const [row] = await this.db
             .update(links)
             .set(patch)
-            .where(and(eq(links.id, linkId), eq(links.userId, userId)))
+            .where(
+                and(
+                    eq(links.id, linkId),
+                    eq(links.userId, userId),
+                    stateCondition,
+                ),
+            )
             .returning()
 
+        if (!row) throw new BaseException(LINK_ERROR.NOT_FOUND)
         return row
+    }
+
+    // 실제로 삭제한 행만 이력으로 옮긴다. 이력 기록이 실패하면 삭제도 롤백된다.
+    async purgeExpired(scheduledAt: Date, limit: number): Promise<number> {
+        const result = await this.db.execute(sql`
+            with expired as (
+                select l.id from links l
+                where l.deleted_at <= ${scheduledAt.toISOString()}::timestamptz - ${linkRetentionInterval}
+                order by l.deleted_at, l.id
+                limit ${limit} for update of l
+            ), removed as (
+                delete from links using expired where links.id = expired.id
+                returning links.id, links.user_id, links.created_at, links.deleted_at
+            )
+            insert into link_deletion_logs (link_id, user_id, saved_at, deleted_at)
+            select id, user_id, created_at, deleted_at from removed
+        `)
+        return result.count
     }
 
     // 목적지와 모든 링크를 같은 transaction에서 검증·잠금해 부분 이동을 막는다.
@@ -551,11 +610,15 @@ export class LinkRepository {
         userId: number,
         input: ListLinksQueryInput,
     ): Promise<{ rows: LinkListRow[]; totalCount: number }> {
-        const conditions = this.buildScopeConditions(userId, input)
+        const conditions = buildLinkScopeConditions(userId, input)
+        if (input.reminder || input.sortBy === 'reminderAt') {
+            conditions.push(isNotNull(links.reminderAt))
+        }
+        if (input.sortBy === 'viewedAt') {
+            conditions.push(isNotNull(links.viewedAt))
+        }
 
-        // sortBy → 실제 정렬 컬럼. 위 조건들로 정렬 컬럼은 항상 not-null이 보장돼
-        // (savedAt=createdAt, deletedAt은 deleted 필터, viewedAt·reminderAt은 아래 제외 조건)
-        // 커서 정렬이 안정적이다.
+        // 정렬 기준 시각이 있는 링크만 커서 페이지네이션 대상이다.
         const sortColumn = LINK_SORT_COLUMNS[input.sortBy]
 
         // 커서 조건은 목록 조회에만 적용하고 totalCount 집계에서는 제외한다.
@@ -632,41 +695,6 @@ export class LinkRepository {
             .limit(query.limit + 1)
     }
 
-    // 사용자 범위와 목록 필터의 공통 조건을 만든다.
-    private buildScopeConditions(
-        userId: number,
-        input: ListLinksQueryInput,
-    ): SQL[] {
-        const conditions: SQL[] = [
-            eq(links.userId, userId),
-            input.deleted
-                ? isNotNull(links.deletedAt)
-                : isNull(links.deletedAt),
-        ]
-
-        if (input.folderId) {
-            conditions.push(eq(links.folderId, input.folderId))
-        }
-
-        if (input.unassigned) {
-            conditions.push(isNull(links.folderId))
-        }
-
-        if (input.favorite) {
-            conditions.push(eq(links.isFavorite, true))
-        }
-
-        if (input.reminder || input.sortBy === 'reminderAt') {
-            conditions.push(isNotNull(links.reminderAt))
-        }
-
-        if (input.sortBy === 'viewedAt') {
-            conditions.push(isNotNull(links.viewedAt))
-        }
-
-        return conditions
-    }
-
     // 요청 cursor를 목록 쿼리 조건으로 변환한다. 형식이 어긋나면 400.
     private resolveCursorCondition(
         cursor: string,
@@ -707,7 +735,7 @@ export class LinkRepository {
                     eq(links.isFavorite, true),
                     isNull(links.deletedAt),
                 ),
-                this.countLinks(owned, isNotNull(links.deletedAt)),
+                this.countLinks(owned, recentlyDeletedCondition),
             ])
 
         return { all, uncategorized, favorite, recentlyDeleted }
@@ -782,30 +810,34 @@ export class LinkRepository {
         return row.value
     }
 
-    // 선검사와 저장 사이의 경합으로 partial unique index를 위반할 때 나는 23505를 도메인 예외로 변환한다.
+    // 저장과 복구가 경합해도 활성 URL 인덱스 충돌만 중복 링크로 처리한다.
     private async throwOnDuplicateUrl<T>(
         run: () => Promise<T>,
-        userId: number,
-        normalizedUrl: string,
+        { userId, normalizedUrl }: Pick<LinkRow, 'userId' | 'normalizedUrl'>,
     ): Promise<T> {
         try {
             return await run()
-        } catch (error) {
+        } catch (error: unknown) {
+            const cause =
+                error instanceof DrizzleQueryError ? error.cause : error
             if (
-                error instanceof Error &&
-                'code' in error &&
-                error.code === '23505'
+                !(cause instanceof Error) ||
+                !('code' in cause) ||
+                cause.code !== '23505' ||
+                !('constraint_name' in cause) ||
+                cause.constraint_name !== ACTIVE_LINK_URL_INDEX
             ) {
-                const existing = await this.findActiveByNormalizedUrl(
-                    userId,
-                    normalizedUrl,
-                )
-                throw new BaseException({
-                    ...LINK_ERROR.ALREADY_EXISTS,
-                    data: existing ? { linkId: existing.id } : undefined,
-                })
+                throw error
             }
-            throw error
+
+            const existing = await this.findActiveByNormalizedUrl(
+                userId,
+                normalizedUrl,
+            )
+            throw new BaseException({
+                ...LINK_ERROR.ALREADY_EXISTS,
+                data: existing ? { linkId: existing.id } : undefined,
+            })
         }
     }
 }

@@ -1,5 +1,6 @@
 import {
     aws_iam as iam,
+    aws_scheduler as scheduler,
     aws_sqs as sqs,
     CfnOutput,
     Duration,
@@ -12,12 +13,11 @@ import { Construct } from 'constructs'
 import { EMAIL_DOMAIN, RUNTIME_USER_NAME } from './constants'
 
 // 링크 분석 재시도 큐. 애플리케이션의 SQS_LINK_ANALYSIS_QUEUE_URL이 이 큐를 가리킨다.
-const QUEUE_NAME = 'promise9-link-analysis'
-// 시도 횟수는 코드의 LINK_ANALYSIS_MAX_ATTEMPTS가 제어하므로, redrive는 파싱 실패와
-// 발행 실패처럼 처리 자체가 불가능한 메시지만 걸러내는 안전망 역할이다.
+const LINK_ANALYSIS_QUEUE_NAME = 'promise9-link-analysis'
+// 두 큐 모두 세 번 수신한 뒤에도 처리하지 못한 메시지는 DLQ로 보낸다.
 const MAX_RECEIVE_COUNT = 3
 // 애플리케이션의 SQS_VISIBILITY_TIMEOUT_SECONDS 기본값과 같은 값으로 맞춘다.
-const VISIBILITY_TIMEOUT = Duration.seconds(300)
+const LINK_ANALYSIS_VISIBILITY_TIMEOUT = Duration.seconds(300)
 const RETENTION_PERIOD = Duration.days(4)
 // 빈 큐를 반복 호출하지 않도록 long polling 상한을 쓴다.
 const RECEIVE_WAIT_TIME = Duration.seconds(20)
@@ -29,30 +29,44 @@ const QUEUE_SECURITY_OPTIONS = {
     enforceSSL: true,
 } as const
 
-// 링크 분석 재시도 큐와 DLQ, 그리고 런타임이 사용할 IAM 사용자를 정의한다.
+// 링크 분석 재시도와 일일 배치의 큐, 스케줄, 런타임 권한을 관리한다.
 export class QueueStack extends Stack {
     constructor(scope: Construct, id: string, props?: StackProps) {
         super(scope, id, props)
 
-        const production = this.createLinkAnalysisQueue(
+        const { queue: linkAnalysisQueue } = this.createQueuePair(
             'Production',
-            QUEUE_NAME,
+            LINK_ANALYSIS_QUEUE_NAME,
+            LINK_ANALYSIS_VISIBILITY_TIMEOUT,
         )
 
-        this.grantRuntimeAccess(production)
+        const { queue: dailyBatchQueue, deadLetterQueue: dailyBatchDlq } =
+            this.createQueuePair(
+                'DailyBatch',
+                'promise9-daily-batch',
+                Duration.minutes(15),
+            )
+        this.createDailyBatchSchedule(dailyBatchQueue, dailyBatchDlq)
+        this.grantRuntimeAccess(linkAnalysisQueue, dailyBatchQueue)
+        new CfnOutput(this, 'DailyBatchQueueUrl', {
+            value: dailyBatchQueue.queueUrl,
+            description:
+                'production 배포의 SQS_DAILY_BATCH_QUEUE_URL에 넣을 값',
+        })
 
         new CfnOutput(this, 'ProductionQueueUrl', {
-            value: production.queueUrl,
+            value: linkAnalysisQueue.queueUrl,
             description:
                 'production 배포의 SQS_LINK_ANALYSIS_QUEUE_URL에 넣을 값',
         })
     }
 
     // 큐와 DLQ를 한 쌍으로 만든다. 스택을 지워도 남은 메시지가 사라지지 않도록 보존한다.
-    private createLinkAnalysisQueue(
+    private createQueuePair(
         idPrefix: string,
         queueName: string,
-    ): sqs.Queue {
+        visibilityTimeout: Duration,
+    ) {
         const deadLetterQueue = new sqs.Queue(this, `${idPrefix}DeadLetter`, {
             queueName: `${queueName}-dlq`,
             retentionPeriod: Duration.days(14),
@@ -62,7 +76,7 @@ export class QueueStack extends Stack {
 
         const queue = new sqs.Queue(this, `${idPrefix}Queue`, {
             queueName,
-            visibilityTimeout: VISIBILITY_TIMEOUT,
+            visibilityTimeout,
             retentionPeriod: RETENTION_PERIOD,
             receiveMessageWaitTime: RECEIVE_WAIT_TIME,
             deadLetterQueue: {
@@ -73,12 +87,49 @@ export class QueueStack extends Stack {
             removalPolicy: RemovalPolicy.RETAIN,
         })
 
-        return queue
+        return { queue, deadLetterQueue }
+    }
+
+    private createDailyBatchSchedule(
+        queue: sqs.Queue,
+        deadLetter: sqs.Queue,
+    ): void {
+        const role = new iam.Role(this, 'DailyBatchSchedulerRole', {
+            assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com', {
+                conditions: {
+                    StringEquals: { 'aws:SourceAccount': this.account },
+                },
+            }),
+        })
+        role.addToPolicy(
+            new iam.PolicyStatement({
+                actions: ['sqs:SendMessage'],
+                resources: [queue.queueArn, deadLetter.queueArn],
+            }),
+        )
+        new scheduler.CfnSchedule(this, 'DailyBatchSchedule', {
+            name: 'promise9-daily-batch',
+            scheduleExpression: 'cron(0 0 * * ? *)',
+            scheduleExpressionTimezone: 'Asia/Seoul',
+            flexibleTimeWindow: { mode: 'OFF' },
+            target: {
+                arn: queue.queueArn,
+                roleArn: role.roleArn,
+                input: JSON.stringify({
+                    jobType: 'DAILY_BATCH',
+                    scheduledAt: '<aws.scheduler.scheduled-time>',
+                }),
+                deadLetterConfig: { arn: deadLetter.queueArn },
+            },
+        })
     }
 
     // 액세스 키는 CloudFormation에 남기지 않기 위해 CDK에서 만들지 않는다.
     // 콘솔에서 발급해 GitHub Secrets(AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)에 넣는다.
-    private grantRuntimeAccess(queue: sqs.Queue): void {
+    private grantRuntimeAccess(
+        linkAnalysisQueue: sqs.Queue,
+        dailyBatchQueue: sqs.Queue,
+    ): void {
         const runtimeUser = new iam.User(this, 'AppRuntimeUser', {
             userName: RUNTIME_USER_NAME,
         })
@@ -90,7 +141,14 @@ export class QueueStack extends Stack {
                     'sqs:ReceiveMessage',
                     'sqs:DeleteMessage',
                 ],
-                resources: [queue.queueArn],
+                resources: [linkAnalysisQueue.queueArn],
+            }),
+        )
+
+        runtimeUser.addToPolicy(
+            new iam.PolicyStatement({
+                actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
+                resources: [dailyBatchQueue.queueArn],
             }),
         )
 
