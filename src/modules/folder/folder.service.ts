@@ -129,7 +129,7 @@ export class FolderService {
     }
 
     async remove(userId: number, folderId: number) {
-        await this.folderRepository.removeAndUnassignLinks(userId, folderId)
+        await this.folderRepository.removeAndDeleteLinks(userId, folderId)
     }
 
     // 공유를 켠다. 이미 공유 중이면 원래 토큰을 그대로 돌려줘 링크가 바뀌지 않게 한다.
