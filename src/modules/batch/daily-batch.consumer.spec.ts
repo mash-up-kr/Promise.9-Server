@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 
 import { ValidatedEnvironment } from '../../config/environment'
@@ -52,16 +53,32 @@ describe('DailyBatchConsumer', () => {
         )
     })
 
-    it('실패 시 메시지를 남겨 재전달을 허용한다', async () => {
+    it('배치 실패 시 메시지를 남기고 쿼리 인자 없이 오류 코드를 기록한다', async () => {
         const { consumer, sqs, batch } = setup({
             jobType: 'DAILY_BATCH',
             scheduledAt,
         })
-        batch.run.mockRejectedValueOnce(new Error('failed'))
-        consumer.onModuleInit()
-        await consumer.onModuleDestroy()
-        expect(batch.run).toHaveBeenCalledTimes(1)
-        expect(sqs.delete).not.toHaveBeenCalled()
+        const cause = Object.assign(new Error('private details'), {
+            code: '23505',
+        })
+        batch.run.mockRejectedValueOnce(new Error('private query', { cause }))
+        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation()
+        try {
+            consumer.onModuleInit()
+            await new Promise<void>((resolve) => setImmediate(resolve))
+            expect(batch.run).toHaveBeenCalledTimes(1)
+            expect(sqs.delete).not.toHaveBeenCalled()
+            expect(log).toHaveBeenCalledWith(
+                expect.stringContaining('stage=run'),
+            )
+            expect(log).toHaveBeenCalledWith(
+                expect.stringContaining('code=23505'),
+            )
+            expect(log.mock.calls.flat().join(' ')).not.toContain('private')
+        } finally {
+            await consumer.onModuleDestroy()
+            log.mockRestore()
+        }
     })
 
     it('다른 종류의 메시지로는 배치를 실행하지 않는다', async () => {

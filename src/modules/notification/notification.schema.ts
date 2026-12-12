@@ -64,7 +64,7 @@ export const notificationSettings = pgTable(
 
 // PostgreSQL은 복합 FK에서 NULL로 바꿀 컬럼을 지정할 수 있다. Drizzle의 액션 타입은
 // 컬럼 목록을 표현하지 못하므로 SQL과 스냅샷에는 실제 PostgreSQL 구문을 전달한다.
-const clearHistoryLink = 'set null (link_id)' as 'set null'
+const historyLinkOnDelete = 'set null (link_id)' as 'set null'
 
 export const emailHistories = pgTable(
     'email_histories',
@@ -89,7 +89,7 @@ export const emailHistories = pgTable(
             name: 'email_histories_link_owner_fk',
             columns: [table.linkId, table.userId],
             foreignColumns: [links.id, links.userId],
-        }).onDelete(clearHistoryLink),
+        }).onDelete(historyLinkOnDelete),
         unique('email_histories_link_occurrence_unique').on(
             table.linkId,
             table.occurrenceId,
@@ -137,7 +137,7 @@ export const pushHistories = pgTable(
             name: 'push_histories_link_owner_fk',
             columns: [table.linkId, table.userId],
             foreignColumns: [links.id, links.userId],
-        }).onDelete(clearHistoryLink),
+        }).onDelete(historyLinkOnDelete),
         unique('push_histories_link_occurrence_token_unique').on(
             table.linkId,
             table.occurrenceId,
