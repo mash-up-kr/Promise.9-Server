@@ -83,14 +83,21 @@ export function selectInstagramImage(
     }
 
     const isPost = /^\/(?:p|tv)\//.test(resourceUrl.pathname)
+    const isProfileImage = (url: URL) =>
+        isInstagramImageUrl(url) && /\/v\/t\d+\.\d+-19\//.test(url.pathname)
 
-    return findFirstTinyFishImage(imageLinks, (url) => {
-        if (!isInstagramImageUrl(url)) return false
+    if (isPost) {
+        const postImage = findFirstTinyFishImage(
+            imageLinks,
+            (url) =>
+                isInstagramImageUrl(url) &&
+                !isProfileImage(url) &&
+                url.searchParams.has('ig_cache_key'),
+        )
+        if (postImage) return postImage
+    }
 
-        return isPost
-            ? url.searchParams.has('ig_cache_key')
-            : /\/v\/t\d+\.\d+-19\//.test(url.pathname)
-    })
+    return findFirstTinyFishImage(imageLinks, isProfileImage)
 }
 
 function instagramReelShortcode(url: URL): string | null {
