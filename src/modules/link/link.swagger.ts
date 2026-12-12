@@ -164,6 +164,7 @@ const REMOVE_LINK_DESCRIPTION = `
 
 const RESTORE_LINK_DESCRIPTION = `
 삭제 후 30일(720시간)이 지나기 전까지 미분류로 복구합니다. 기한이 지난 링크는 404(930001), 활성 링크는 409(930002)를 반환합니다.
+같은 사용자의 활성 링크와 정규화된 URL이 같으면 복구를 거부하고 409(930003)와 해당 활성 링크의 \`error.linkId\`를 반환합니다.
 `
 
 const CREATE_LINK_TAG_DESCRIPTION = `
@@ -584,6 +585,10 @@ export const ApiRestoreLink = () =>
             AUTH_ERROR.INVALID_TOKEN,
             LINK_ERROR.NOT_FOUND,
             LINK_ERROR.NOT_DELETED,
+            {
+                ...LINK_ERROR.ALREADY_EXISTS,
+                exampleData: { linkId: 57 },
+            },
         ),
     )
 

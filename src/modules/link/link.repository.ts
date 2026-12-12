@@ -5,6 +5,7 @@ import {
     Column,
     count,
     desc,
+    DrizzleQueryError,
     eq,
     getTableColumns,
     gt,
@@ -26,10 +27,10 @@ import { FolderRow, folders } from '../folder/folder.schema'
 import { FOLDER_ERROR } from '../folder/folder-error.constant'
 
 import { ListLinksQueryInput } from './dto/link.dto'
-import { LinkRow, links } from './link.schema'
+import { ACTIVE_LINK_URL_INDEX, LinkRow, links } from './link.schema'
 import {
     buildLinkScopeConditions,
-    linkRetention,
+    linkRetentionInterval,
     recentlyDeletedCondition,
 } from './link-conditions'
 import { LINK_ERROR } from './link-error.constant'
@@ -158,8 +159,7 @@ export class LinkRepository {
     async insert(values: typeof links.$inferInsert): Promise<LinkRow> {
         const [row] = await this.throwOnDuplicateUrl(
             () => this.db.insert(links).values(values).returning(),
-            values.userId,
-            values.normalizedUrl,
+            values,
         )
 
         return row
@@ -169,7 +169,7 @@ export class LinkRepository {
     async findOwned(
         userId: number,
         linkId: number,
-        options: { includeDeleted?: boolean } = {},
+        options: { includeRecentlyDeleted?: boolean } = {},
     ): Promise<LinkRow | undefined> {
         const active = isNull(links.deletedAt)
 
@@ -180,7 +180,7 @@ export class LinkRepository {
                 and(
                     eq(links.id, linkId),
                     eq(links.userId, userId),
-                    options.includeDeleted
+                    options.includeRecentlyDeleted
                         ? or(active, recentlyDeletedCondition)
                         : active,
                 ),
@@ -190,10 +190,35 @@ export class LinkRepository {
         return row
     }
 
-    async update(
+    update(
         userId: number,
         linkId: number,
         patch: LinkUpdatePatch,
+    ): Promise<LinkRow> {
+        return this.updateOwned(userId, linkId, patch, isNull(links.deletedAt))
+    }
+
+    restore(
+        link: Pick<LinkRow, 'id' | 'userId' | 'normalizedUrl'>,
+        patch: Pick<LinkUpdatePatch, 'updatedAt' | 'reminderAt'>,
+    ): Promise<LinkRow> {
+        return this.throwOnDuplicateUrl(
+            () =>
+                this.updateOwned(
+                    link.userId,
+                    link.id,
+                    { ...patch, deletedAt: null, folderId: null },
+                    recentlyDeletedCondition,
+                ),
+            link,
+        )
+    }
+
+    private async updateOwned(
+        userId: number,
+        linkId: number,
+        patch: LinkUpdatePatch,
+        stateCondition: SQL,
     ): Promise<LinkRow> {
         const [row] = await this.db
             .update(links)
@@ -202,9 +227,7 @@ export class LinkRepository {
                 and(
                     eq(links.id, linkId),
                     eq(links.userId, userId),
-                    patch.deletedAt === null
-                        ? recentlyDeletedCondition
-                        : isNull(links.deletedAt),
+                    stateCondition,
                 ),
             )
             .returning()
@@ -214,11 +237,11 @@ export class LinkRepository {
     }
 
     // 실제로 삭제한 행만 이력으로 옮긴다. 이력 기록이 실패하면 삭제도 롤백된다.
-    async deleteExpired(scheduledAt: Date, limit: number): Promise<number> {
+    async purgeExpired(scheduledAt: Date, limit: number): Promise<number> {
         const result = await this.db.execute(sql`
             with expired as (
                 select l.id from links l
-                where l.deleted_at <= ${scheduledAt.toISOString()}::timestamptz - ${linkRetention}
+                where l.deleted_at <= ${scheduledAt.toISOString()}::timestamptz - ${linkRetentionInterval}
                 order by l.deleted_at, l.id
                 limit ${limit} for update of l
             ), removed as (
@@ -787,30 +810,34 @@ export class LinkRepository {
         return row.value
     }
 
-    // 선검사와 저장 사이의 경합으로 partial unique index를 위반할 때 나는 23505를 도메인 예외로 변환한다.
+    // 저장과 복구가 경합해도 활성 URL 인덱스 충돌만 중복 링크로 처리한다.
     private async throwOnDuplicateUrl<T>(
         run: () => Promise<T>,
-        userId: number,
-        normalizedUrl: string,
+        { userId, normalizedUrl }: Pick<LinkRow, 'userId' | 'normalizedUrl'>,
     ): Promise<T> {
         try {
             return await run()
-        } catch (error) {
+        } catch (error: unknown) {
+            const cause =
+                error instanceof DrizzleQueryError ? error.cause : error
             if (
-                error instanceof Error &&
-                'code' in error &&
-                error.code === '23505'
+                !(cause instanceof Error) ||
+                !('code' in cause) ||
+                cause.code !== '23505' ||
+                !('constraint_name' in cause) ||
+                cause.constraint_name !== ACTIVE_LINK_URL_INDEX
             ) {
-                const existing = await this.findActiveByNormalizedUrl(
-                    userId,
-                    normalizedUrl,
-                )
-                throw new BaseException({
-                    ...LINK_ERROR.ALREADY_EXISTS,
-                    data: existing ? { linkId: existing.id } : undefined,
-                })
+                throw error
             }
-            throw error
+
+            const existing = await this.findActiveByNormalizedUrl(
+                userId,
+                normalizedUrl,
+            )
+            throw new BaseException({
+                ...LINK_ERROR.ALREADY_EXISTS,
+                data: existing ? { linkId: existing.id } : undefined,
+            })
         }
     }
 }

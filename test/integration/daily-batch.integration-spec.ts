@@ -107,18 +107,22 @@ describe('링크 만료와 삭제 이력 (PostgreSQL)', () => {
             links.update(4, link.id, { deletedAt: new Date(0) }),
         ).rejects.toMatchObject(notFound)
         await expect(
-            links.findOwned(4, link.id, { includeDeleted: true }),
+            links.findOwned(4, link.id, { includeRecentlyDeleted: true }),
         ).resolves.toMatchObject({ deletedAt })
     })
 
     it('배치 실행 전에도 목록·검색·개수와 복구에 같은 기한을 적용한다', async () => {
-        const [expired, recent, active] = await db.execute<{ id: number }>(sql`
+        const [expired, recent, active] = await db.execute<{
+            id: number
+            userId: number
+            normalizedUrl: string
+        }>(sql`
             insert into links (user_id,original_url,normalized_url,title,deleted_at)
             values (3,'expired','expired','match',now()-interval '720 hours'),
                    (3,'recent','recent','match',now()-interval '719 hours'),
                    (3,'active','active','match',null),
                    (4,'other','other','match',now()-interval '1 hour')
-            returning id::int
+            returning id::int, user_id::int as "userId", normalized_url as "normalizedUrl"
         `)
         const scope = listLinksQuerySchema.parse({ deleted: 'true' })
         const search = new SearchRepository(database)
@@ -136,13 +140,15 @@ describe('링크 만료와 삭제 이력 (PostgreSQL)', () => {
         ).resolves.toEqual([active.id])
         expect((await links.countSystemFolders(3)).recentlyDeleted).toBe(1)
         expect(
-            await links.findOwned(3, expired.id, { includeDeleted: true }),
+            await links.findOwned(3, expired.id, {
+                includeRecentlyDeleted: true,
+            }),
         ).toBeUndefined()
         await expect(
-            links.update(3, expired.id, { deletedAt: null }),
+            links.restore(expired, { updatedAt: new Date() }),
         ).rejects.toMatchObject({ response: { error: { errorCode: 930001 } } })
         await expect(
-            links.update(3, recent.id, { deletedAt: null, folderId: null }),
+            links.restore(recent, { updatedAt: new Date() }),
         ).resolves.toMatchObject({ deletedAt: null, folderId: null })
         expect((await links.countSystemFolders(3)).recentlyDeleted).toBe(0)
     })

@@ -201,9 +201,8 @@ export class LinkService {
     }
 
     async restore(userId: number, linkId: number) {
-        // 삭제된 링크도 대상이므로 includeDeleted로 조회
         const link = await this.getOwnedLink(userId, linkId, {
-            includeDeleted: true,
+            includeRecentlyDeleted: true,
         })
 
         // 활성 링크에 복구를 호출하면 폴더가 미분류로 날아가므로 거부한다.
@@ -213,10 +212,7 @@ export class LinkService {
 
         const now = new Date()
 
-        // 복구된 링크는 "미분류"로 복원
-        const row = await this.linkRepository.update(userId, linkId, {
-            deletedAt: null,
-            folderId: null,
+        const row = await this.linkRepository.restore(link, {
             updatedAt: now,
             // 삭제된 동안 지난 리마인드는 복구해도 보내지 않는다. 아직 오지 않은 일정은 유지한다.
             ...(link.reminderAt &&
@@ -464,7 +460,7 @@ export class LinkService {
     private async getOwnedLink(
         userId: number,
         linkId: number,
-        options: { includeDeleted?: boolean } = {},
+        options: { includeRecentlyDeleted?: boolean } = {},
     ): Promise<LinkRow> {
         const row = await this.linkRepository.findOwned(userId, linkId, options)
 

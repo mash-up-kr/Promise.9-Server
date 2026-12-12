@@ -3,10 +3,10 @@ import { eq, isNull, SQL, sql } from 'drizzle-orm'
 import type { ListLinksQueryInput } from './dto/link.dto'
 import { links } from './link.schema'
 
-export const linkRetention = sql`interval '720 hours'`
+export const linkRetentionInterval = sql`interval '720 hours'`
 
 // NULL인 활성 링크와 정확히 30일이 지난 링크는 모두 제외한다.
-export const recentlyDeletedCondition = sql`${links.deletedAt} > statement_timestamp() - ${linkRetention}`
+export const recentlyDeletedCondition = sql`${links.deletedAt} > statement_timestamp() - ${linkRetentionInterval}`
 
 // 목록과 검색 후보에 동일한 사용자 범위와 필터를 적용한다.
 export function buildLinkScopeConditions(
