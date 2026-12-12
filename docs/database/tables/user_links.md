@@ -61,16 +61,15 @@ erDiagram
 - 활성 링크는 `user_id + normalized_url` 기준으로 중복 저장을 막는다.
 - `id + user_id` 유니크 제약을 둔다. `tags`의 `(link_id, user_id)` 복합 FK가 참조하는 대상으로, 태그·링크의 소유자 정합성을 보장하기 위함이다.
 - `normalized_url`은 `original_url`을 정규화해 저장한다. 규칙은 [링크 저장 정책](../../policy/link.md)의 중복 URL 정책을 따르며, 규칙이 바뀌면 `bun run db:backfill:normalized-urls`로 기존 키를 다시 계산한다. redirect 기반 `final_url` 정규화는 아직 구현하지 않았다.
-- 같은 URL이 최근 삭제된 항목에 있을 때 새 저장을 막을지, 새 저장을 허용할지, 복원으로 유도할지는 기획 논의가 필요하다.
 - 폴더 미선택 상태와 복원 후 미분류 상태는 `folder_id IS NULL`로 표현한다.
 - 링크 저장 최신순 정렬은 `created_at`을 기준으로 한다.
 - 즐겨찾기 설정·해제는 `is_favorite`을 갱신한다.
 - 리마인드 시각은 타임존이 포함된 ISO 8601 미래 시각으로 받아 `reminder_at`에 저장하며, `NULL`로 설정하면 해제한다.
 - 상세 화면을 5초 이상 본 뒤 `POST /links/{linkId}/view`를 호출하면 `viewed_at`을 서버 현재 시각으로 갱신한다.
 - 링크별 조회 횟수나 이력은 저장하지 않고, 폴더별 누적 조회수는 `folders.view_count`에 저장한다.
-- 영구 삭제 대상은 별도 컬럼 없이 `deleted_at <= now() - interval '30 days'` 조건으로 판단한다.
-- 복원 시 `deleted_at`을 `NULL`로 되돌린다.
-- 검색 대상은 `title`, `domain`, `original_url`, `final_url`, `ai_summary`, `memo`이며, `deleted_at IS NULL`인 링크만 포함한다.
+- 기본 목록과 검색은 `deleted_at IS NULL`인 활성 링크를, 최근 삭제 목록과 검색은 `deleted_at > statement_timestamp() - interval '720 hours'`인 링크를 조회한다.
+- 복구 시 `deleted_at`과 `folder_id`를 `NULL`로 되돌린다.
+- [만료 배치](../../deploy/daily-batch.md)는 예약 시각 기준으로 삭제 후 720시간이 지난 행을 삭제하고 [link_deletion_logs](./link_deletion_logs.md)에 기록한다.
 - `ai_summary_status`는 목록/상세 화면에서 사용하는 사용자 저장 링크 단위 대표 상태다.
 - `NEEDS_REVIEW`는 요약, 태그 생성은 성공했지만 AI가 링크 내용의 이상(로그인, 오류 페이지, URL 불일치, 유해, 스팸 의심, 내용 부족)을 감지한 상태다. 개발자만 확인하며 재시도 대상이 아니다. 사유는 같은 링크의 `ai_metrics.generated_result.reviewReason`에서 조회한다.
 - AI 요약·태그 LLM 호출의 모델, 프롬프트, 토큰, TTLB, 에러, 생성 결과는 `ai_metrics`에 저장한다.

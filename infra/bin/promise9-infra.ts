@@ -60,7 +60,7 @@ const queueStack = new QueueStack(app, 'Promise9QueueStack', {
     synthesizer: new CliCredentialsStackSynthesizer(),
     terminationProtection: true,
     description:
-        'Promise9 link analysis retry queue and runtime SQS/SES access',
+        'Promise9 link analysis retries, daily batch schedule and runtime SQS/SES access',
 })
 
 Tags.of(queueStack).add('Project', PROJECT_NAME)

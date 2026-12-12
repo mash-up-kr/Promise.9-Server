@@ -63,6 +63,6 @@ import { LinkService } from './link.service'
         ReminderService,
         ReminderScheduler,
     ],
-    exports: [LinkService],
+    exports: [LinkService, LinkRepository],
 })
 export class LinkModule {}

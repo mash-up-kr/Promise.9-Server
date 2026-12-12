@@ -125,6 +125,6 @@ HNSW는 근사 최근접(ANN) 인덱스로, 벡터를 다층 그래프로 연결
 사용자당 활성 링크가 만 건대에 접근하면 HNSW 도입을 검토한다. 이 경우 pgvector
 0.8.0+의 `hnsw.iterative_scan`을 함께 사용해 필터 적용 후 후보 부족을 줄인다.
 
-`deleted=true` 검색은 활성 링크(`deleted_at IS NULL`) 전용 trigram partial index의 대상이 아니므로 사용자별 삭제 링크 범위를 스캔한다. 삭제 링크가 장기간 누적되면 별도 보관·정리 정책이나 삭제 링크용 인덱스를 다시 검토한다.
+`deleted=true` 검색은 해당 사용자가 삭제한 지 720시간이 지나지 않은 링크만 대상으로 한다. 활성 링크(`deleted_at IS NULL`) 전용 trigram partial index는 이 검색에 적용되지 않는다.
 
 텍스트 GIN 인덱스는 일반 `CREATE INDEX`로 생성되므로 배포 전 운영 행 수와 예상 생성 시간을 확인한다. 현재 규모를 넘어 쓰기 중단이 문제가 되면 transaction 밖의 `CREATE INDEX CONCURRENTLY`를 사용하는 별도 배포 절차로 전환한다.

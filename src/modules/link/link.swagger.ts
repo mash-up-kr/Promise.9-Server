@@ -159,11 +159,11 @@ const MOVE_LINKS_TO_FOLDER_DESCRIPTION = `
 `
 
 const REMOVE_LINK_DESCRIPTION = `
-링크를 즉시 영구 삭제하지 않고 \`deletedAt\`을 기록해 최근 삭제 상태로 이동합니다. 이후 \`GET /links?deleted=true\`로 조회할 수 있습니다.
+링크를 즉시 영구 삭제하지 않고 \`deletedAt\`을 기록해 최근 삭제 상태로 이동합니다. 삭제 후 30일 동안 최근 삭제에서 조회·복구할 수 있습니다.
 `
 
 const RESTORE_LINK_DESCRIPTION = `
-최근 삭제 상태의 링크만 복구할 수 있습니다. 복구한 링크는 기존 폴더가 아니라 미분류로 이동하며 활성 링크에 호출하면 요청을 거부합니다.
+삭제 후 30일(720시간)이 지나기 전까지 미분류로 복구합니다. 기한이 지난 링크는 404(930001), 활성 링크는 409(930002)를 반환합니다.
 `
 
 const CREATE_LINK_TAG_DESCRIPTION = `
@@ -377,7 +377,7 @@ export const ApiListLinks = () =>
             required: false,
             schema: { type: 'boolean', default: false },
             description:
-                '[선택, 기본값: false] true이면 soft delete된 최근 삭제 링크만 조회',
+                '[선택, 기본값: false] true이면 삭제 후 30일(720시간)이 지나지 않은 링크만 조회·검색',
         }),
         ApiQuery({
             name: 'sortBy',

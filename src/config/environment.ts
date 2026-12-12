@@ -77,6 +77,7 @@ const appEnvSchema = z
         YOUTUBE_API_KEY: z.string().trim().min(1).optional(),
         AWS_REGION: z.string().min(1).default('ap-northeast-2'),
         SQS_LINK_ANALYSIS_QUEUE_URL: z.url().optional(),
+        SQS_DAILY_BATCH_QUEUE_URL: z.url().optional(),
         SQS_ENDPOINT: z.url().optional(),
         SQS_CONSUMER_ENABLED: z
             .enum(['true', 'false'])
@@ -163,6 +164,32 @@ const appEnvSchema = z
                 message:
                     'production 환경에서는 EXPO_ACCESS_TOKEN이 필요합니다.',
             })
+        }
+
+        if (env.SQS_DAILY_BATCH_QUEUE_URL) {
+            if (
+                env.SQS_DAILY_BATCH_QUEUE_URL ===
+                env.SQS_LINK_ANALYSIS_QUEUE_URL
+            ) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['SQS_DAILY_BATCH_QUEUE_URL'],
+                    message:
+                        '일일 배치 큐와 링크 분석 큐는 서로 달라야 합니다.',
+                })
+            }
+            if (
+                env.APP_ENV === 'development' &&
+                env.SQS_CONSUMER_ENABLED &&
+                !env.SQS_ENDPOINT
+            ) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: ['SQS_DAILY_BATCH_QUEUE_URL'],
+                    message:
+                        '개발 환경의 일일 배치는 LocalStack(SQS_ENDPOINT)이 필요합니다.',
+                })
+            }
         }
 
         if (

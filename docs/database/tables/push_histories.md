@@ -6,7 +6,7 @@
 
 ```mermaid
 erDiagram
-  LINKS ||--o{ PUSH_HISTORIES : triggers
+  LINKS |o--o{ PUSH_HISTORIES : triggers
   PUSH_TOKENS |o--o{ PUSH_HISTORIES : receives
 
   LINKS {
@@ -35,7 +35,7 @@ erDiagram
 | --- | --- | --- | --- |
 | id | bigint | Y | 푸시 발송 이력 식별자. identity PK |
 | user_id | bigint | Y | 링크 소유 회원 ID |
-| link_id | bigint | Y | 대상 링크 ID |
+| link_id | bigint | N | 발송 대상 링크 ID. 링크 영구 삭제 후에는 `NULL` |
 | occurrence_id | uuid | Y | 이메일·푸시가 공유하는 리마인드 회차 UUID |
 | push_token_id | bigint | N | 받은 기기의 푸시 토큰 ID. 토큰이 삭제되면 `NULL` |
 | status | varchar(20) | Y | `PENDING`, `ACCEPTED`, `RECEIPT_OK`, `FAILED`, `UNKNOWN`. 기본값 `PENDING` |
@@ -46,7 +46,7 @@ erDiagram
 
 ## 제약
 
-- `(link_id, user_id)`는 `links(id, user_id)`를 참조해 링크 소유자와 이력 소유자의 일치를 강제하며, 링크 영구 삭제 시 함께 삭제된다. (`ON DELETE CASCADE`)
+- `(link_id, user_id)`는 `links(id, user_id)`를 참조해 링크 소유자와 이력 소유자의 일치를 강제한다. 링크 영구 삭제 시 `link_id`만 비우고 사용자와 발송 이력을 보존한다.
 - `occurrence_id`에는 UUID 자동 생성 기본값과 `links.reminder_occurrence_id`에 대한 물리 FK를 두지 않는다.
 - `status`는 CHECK로 필드 표에 명시된 값만 허용한다. `ACCEPTED`, `RECEIPT_OK` 상태는 `ticket_id`가 NULL일 수 없다.
 - `push_token_id`는 `push_tokens.id`를 참조하며, 토큰 삭제 시 `NULL`로 바꾸고 이력은 유지한다. (`ON DELETE SET NULL`)

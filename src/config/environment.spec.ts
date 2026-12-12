@@ -137,12 +137,37 @@ describe('validateEnvironment', () => {
         )
     })
 
-    it('development에서 LocalStack 링크 분석 consumer를 활성화할 수 있다', () => {
+    it('링크 분석과 일일 배치에 같은 큐를 지정하면 거부한다', () => {
+        const queue = 'https://example.org/queue'
+        expect(() =>
+            validateEnvironment({
+                ...productionEnvironment,
+                SQS_LINK_ANALYSIS_QUEUE_URL: queue,
+                SQS_DAILY_BATCH_QUEUE_URL: queue,
+            }),
+        ).toThrow('일일 배치 큐와 링크 분석 큐는 서로 달라야 합니다.')
+    })
+
+    it('development에서 SQS_ENDPOINT 없이 일일 배치 소비를 시작할 수 없다', () => {
+        expect(() =>
+            validateEnvironment({
+                ...developmentEnvironment,
+                SQS_DAILY_BATCH_QUEUE_URL: 'https://example.org/daily',
+                SQS_CONSUMER_ENABLED: 'true',
+            }),
+        ).toThrow(
+            '개발 환경의 일일 배치는 LocalStack(SQS_ENDPOINT)이 필요합니다.',
+        )
+    })
+
+    it('development에서 LocalStack으로 두 큐를 소비할 수 있다', () => {
         expect(
             validateEnvironment({
                 ...developmentEnvironment,
                 SQS_LINK_ANALYSIS_QUEUE_URL:
                     'http://localhost:4566/000000000000/promise9-link-analysis',
+                SQS_DAILY_BATCH_QUEUE_URL:
+                    'http://localhost:4566/000000000000/promise9-daily-batch',
                 SQS_ENDPOINT: 'http://localhost:4566',
                 SQS_CONSUMER_ENABLED: 'true',
             }),

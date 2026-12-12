@@ -6,7 +6,7 @@
 
 ```mermaid
 erDiagram
-  LINKS ||--o{ EMAIL_HISTORIES : triggers
+  LINKS |o--o{ EMAIL_HISTORIES : triggers
 
   LINKS {
     bigint id PK
@@ -32,7 +32,7 @@ erDiagram
 | --- | --- | --- | --- |
 | id | bigint | Y | 이메일 발송 이력 식별자. identity PK |
 | user_id | bigint | Y | 링크 소유 회원 ID |
-| link_id | bigint | Y | 대상 링크 ID |
+| link_id | bigint | N | 발송 대상 링크 ID. 링크 영구 삭제 후에는 `NULL` |
 | occurrence_id | uuid | Y | 이메일·푸시가 공유하는 리마인드 회차 UUID |
 | status | varchar(20) | Y | `PENDING`, `ACCEPTED`, `FAILED`, `UNKNOWN`. 기본값 `PENDING` |
 | ses_message_id | varchar(255) | N | SES 접수 ID |
@@ -41,7 +41,7 @@ erDiagram
 
 ## 제약
 
-- `(link_id, user_id)`는 `links(id, user_id)`를 참조해 링크 소유자와 이력 소유자의 일치를 강제한다. 링크 영구 삭제 시 함께 삭제된다. (`ON DELETE CASCADE`)
+- `(link_id, user_id)`는 `links(id, user_id)`를 참조해 링크 소유자와 이력 소유자의 일치를 강제한다. 링크 영구 삭제 시 `link_id`만 비우고 사용자와 발송 이력을 보존한다.
 - `(link_id, occurrence_id)`는 유니크하다.
 - `occurrence_id`는 UUID 자동 생성 기본값을 두지 않는다. `links.reminder_occurrence_id`에 대한 물리 FK는 없다.
 - `status`는 CHECK로 필드 표에 명시된 값만 허용한다.

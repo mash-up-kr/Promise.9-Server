@@ -27,6 +27,11 @@ import { FOLDER_ERROR } from '../folder/folder-error.constant'
 
 import { ListLinksQueryInput } from './dto/link.dto'
 import { LinkRow, links } from './link.schema'
+import {
+    buildLinkScopeConditions,
+    linkRetention,
+    recentlyDeletedCondition,
+} from './link-conditions'
 import { LINK_ERROR } from './link-error.constant'
 import { TagRow, tags } from './tag.schema'
 
@@ -166,16 +171,20 @@ export class LinkRepository {
         linkId: number,
         options: { includeDeleted?: boolean } = {},
     ): Promise<LinkRow | undefined> {
-        const conditions = [eq(links.id, linkId), eq(links.userId, userId)]
-
-        if (!options.includeDeleted) {
-            conditions.push(isNull(links.deletedAt))
-        }
+        const active = isNull(links.deletedAt)
 
         const [row] = await this.db
             .select()
             .from(links)
-            .where(and(...conditions))
+            .where(
+                and(
+                    eq(links.id, linkId),
+                    eq(links.userId, userId),
+                    options.includeDeleted
+                        ? or(active, recentlyDeletedCondition)
+                        : active,
+                ),
+            )
             .limit(1)
 
         return row
@@ -189,10 +198,37 @@ export class LinkRepository {
         const [row] = await this.db
             .update(links)
             .set(patch)
-            .where(and(eq(links.id, linkId), eq(links.userId, userId)))
+            .where(
+                and(
+                    eq(links.id, linkId),
+                    eq(links.userId, userId),
+                    patch.deletedAt === null
+                        ? recentlyDeletedCondition
+                        : isNull(links.deletedAt),
+                ),
+            )
             .returning()
 
+        if (!row) throw new BaseException(LINK_ERROR.NOT_FOUND)
         return row
+    }
+
+    // 실제로 삭제한 행만 이력으로 옮긴다. 이력 기록이 실패하면 삭제도 롤백된다.
+    async deleteExpired(scheduledAt: Date, limit: number): Promise<number> {
+        const result = await this.db.execute(sql`
+            with expired as (
+                select l.id from links l
+                where l.deleted_at <= ${scheduledAt.toISOString()}::timestamptz - ${linkRetention}
+                order by l.deleted_at, l.id
+                limit ${limit} for update of l
+            ), removed as (
+                delete from links using expired where links.id = expired.id
+                returning links.id, links.user_id, links.created_at, links.deleted_at
+            )
+            insert into link_deletion_logs (link_id, user_id, saved_at, deleted_at)
+            select id, user_id, created_at, deleted_at from removed
+        `)
+        return result.count
     }
 
     // 목적지와 모든 링크를 같은 transaction에서 검증·잠금해 부분 이동을 막는다.
@@ -551,11 +587,15 @@ export class LinkRepository {
         userId: number,
         input: ListLinksQueryInput,
     ): Promise<{ rows: LinkListRow[]; totalCount: number }> {
-        const conditions = this.buildScopeConditions(userId, input)
+        const conditions = buildLinkScopeConditions(userId, input)
+        if (input.reminder || input.sortBy === 'reminderAt') {
+            conditions.push(isNotNull(links.reminderAt))
+        }
+        if (input.sortBy === 'viewedAt') {
+            conditions.push(isNotNull(links.viewedAt))
+        }
 
-        // sortBy → 실제 정렬 컬럼. 위 조건들로 정렬 컬럼은 항상 not-null이 보장돼
-        // (savedAt=createdAt, deletedAt은 deleted 필터, viewedAt·reminderAt은 아래 제외 조건)
-        // 커서 정렬이 안정적이다.
+        // 정렬 기준 시각이 있는 링크만 커서 페이지네이션 대상이다.
         const sortColumn = LINK_SORT_COLUMNS[input.sortBy]
 
         // 커서 조건은 목록 조회에만 적용하고 totalCount 집계에서는 제외한다.
@@ -632,41 +672,6 @@ export class LinkRepository {
             .limit(query.limit + 1)
     }
 
-    // 사용자 범위와 목록 필터의 공통 조건을 만든다.
-    private buildScopeConditions(
-        userId: number,
-        input: ListLinksQueryInput,
-    ): SQL[] {
-        const conditions: SQL[] = [
-            eq(links.userId, userId),
-            input.deleted
-                ? isNotNull(links.deletedAt)
-                : isNull(links.deletedAt),
-        ]
-
-        if (input.folderId) {
-            conditions.push(eq(links.folderId, input.folderId))
-        }
-
-        if (input.unassigned) {
-            conditions.push(isNull(links.folderId))
-        }
-
-        if (input.favorite) {
-            conditions.push(eq(links.isFavorite, true))
-        }
-
-        if (input.reminder || input.sortBy === 'reminderAt') {
-            conditions.push(isNotNull(links.reminderAt))
-        }
-
-        if (input.sortBy === 'viewedAt') {
-            conditions.push(isNotNull(links.viewedAt))
-        }
-
-        return conditions
-    }
-
     // 요청 cursor를 목록 쿼리 조건으로 변환한다. 형식이 어긋나면 400.
     private resolveCursorCondition(
         cursor: string,
@@ -707,7 +712,7 @@ export class LinkRepository {
                     eq(links.isFavorite, true),
                     isNull(links.deletedAt),
                 ),
-                this.countLinks(owned, isNotNull(links.deletedAt)),
+                this.countLinks(owned, recentlyDeletedCondition),
             ])
 
         return { all, uncategorized, favorite, recentlyDeleted }

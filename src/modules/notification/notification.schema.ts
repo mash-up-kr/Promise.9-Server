@@ -62,12 +62,16 @@ export const notificationSettings = pgTable(
     ],
 )
 
+// PostgreSQL은 복합 FK에서 NULL로 바꿀 컬럼을 지정할 수 있다. Drizzle의 액션 타입은
+// 컬럼 목록을 표현하지 못하므로 SQL과 스냅샷에는 실제 PostgreSQL 구문을 전달한다.
+const clearHistoryLink = 'set null (link_id)' as 'set null'
+
 export const emailHistories = pgTable(
     'email_histories',
     {
         id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
         userId: bigint({ mode: 'number' }).notNull(),
-        linkId: bigint({ mode: 'number' }).notNull(),
+        linkId: bigint({ mode: 'number' }),
         // 회차 UUID는 스케줄러가 한 번 생성하고 모든 채널·재시도에서 재사용한다.
         occurrenceId: uuid().notNull(),
         status: varchar({
@@ -85,7 +89,7 @@ export const emailHistories = pgTable(
             name: 'email_histories_link_owner_fk',
             columns: [table.linkId, table.userId],
             foreignColumns: [links.id, links.userId],
-        }).onDelete('cascade'),
+        }).onDelete(clearHistoryLink),
         unique('email_histories_link_occurrence_unique').on(
             table.linkId,
             table.occurrenceId,
@@ -110,7 +114,7 @@ export const pushHistories = pgTable(
     {
         id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
         userId: bigint({ mode: 'number' }).notNull(),
-        linkId: bigint({ mode: 'number' }).notNull(),
+        linkId: bigint({ mode: 'number' }),
         occurrenceId: uuid().notNull(),
         // 기기별 중복 발송 방지와 receipt의 DeviceNotRegistered 정리에 쓴다. 토큰이 지워지면 NULL.
         pushTokenId: bigint({ mode: 'number' }).references(
@@ -133,7 +137,7 @@ export const pushHistories = pgTable(
             name: 'push_histories_link_owner_fk',
             columns: [table.linkId, table.userId],
             foreignColumns: [links.id, links.userId],
-        }).onDelete('cascade'),
+        }).onDelete(clearHistoryLink),
         unique('push_histories_link_occurrence_token_unique').on(
             table.linkId,
             table.occurrenceId,

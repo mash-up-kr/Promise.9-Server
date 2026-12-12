@@ -17,6 +17,7 @@ import { DatabaseService } from '../../../config/database/database.service'
 import { folders } from '../../folder/folder.schema'
 import { ListLinksQueryInput } from '../dto/link.dto'
 import { LinkRow, links, normalizedSearchText } from '../link.schema'
+import { buildLinkScopeConditions } from '../link-conditions'
 import { tags } from '../tag.schema'
 
 export type SearchLinkCandidate = Pick<
@@ -63,7 +64,7 @@ export class SearchRepository {
             .from(links)
             .where(
                 and(
-                    ...this.buildScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, options.scope),
                     isNotNull(links.embedding),
                 ),
             )
@@ -91,7 +92,7 @@ export class SearchRepository {
             .from(links)
             .where(
                 and(
-                    ...this.buildScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, options.scope),
                     keyword,
                 ),
             )
@@ -126,7 +127,7 @@ export class SearchRepository {
             .where(
                 and(
                     eq(tags.userId, userId),
-                    ...this.buildScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, options.scope),
                     keyword,
                 ),
             )
@@ -165,7 +166,7 @@ export class SearchRepository {
             )
             .where(
                 and(
-                    ...this.buildScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, options.scope),
                     keyword,
                 ),
             )
@@ -202,7 +203,7 @@ export class SearchRepository {
             .from(links)
             .where(
                 and(
-                    ...this.buildScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, options.scope),
                     keyword,
                 ),
             )
@@ -263,7 +264,7 @@ export class SearchRepository {
             )
             .where(
                 and(
-                    ...this.buildScopeConditions(userId, scope),
+                    ...buildLinkScopeConditions(userId, scope),
                     inArray(links.id, [...ids]),
                 ),
             )
@@ -339,23 +340,5 @@ export class SearchRepository {
             ),
             sql.raw(' + '),
         )})`
-    }
-
-    private buildScopeConditions(
-        userId: number,
-        input: ListLinksQueryInput,
-    ): SQL[] {
-        const conditions: SQL[] = [
-            eq(links.userId, userId),
-            input.deleted
-                ? isNotNull(links.deletedAt)
-                : isNull(links.deletedAt),
-        ]
-
-        if (input.folderId) conditions.push(eq(links.folderId, input.folderId))
-        if (input.unassigned) conditions.push(isNull(links.folderId))
-        if (input.favorite) conditions.push(eq(links.isFavorite, true))
-
-        return conditions
     }
 }

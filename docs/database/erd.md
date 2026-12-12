@@ -17,8 +17,8 @@ erDiagram
   LINKS ||--o{ AI_METRICS : measured_by
   USERS ||--o{ PUSH_TOKENS : registers
   USERS ||--o{ NOTIFICATION_SETTINGS : configures
-  LINKS ||--o{ EMAIL_HISTORIES : triggers
-  LINKS ||--o{ PUSH_HISTORIES : triggers
+  LINKS |o--o{ EMAIL_HISTORIES : triggers
+  LINKS |o--o{ PUSH_HISTORIES : triggers
   PUSH_TOKENS |o--o{ PUSH_HISTORIES : receives
 
   PUSH_TOKENS {
@@ -122,6 +122,13 @@ erDiagram
     timestamptz updated_at
   }
 
+  LINK_DELETION_LOGS {
+    bigint link_id PK
+    bigint user_id
+    timestamptz saved_at
+    timestamptz deleted_at
+  }
+
   TAGS {
     bigint id PK
     bigint user_id FK
@@ -158,7 +165,8 @@ erDiagram
 
 - URL/제목/이미지/색상 등 메타데이터는 별도 테이블(`link_resources`, `link_snapshots`) 없이 `links`에 통합하고, 확장 정보는 `metadata`(jsonb)에 담는다.
 - `ai_metrics`는 LLM 호출 성공·실패를 append-only로 기록하며, **물리 FK 없이** `user_link_id`로 `links.id`를 논리 참조한다.
-- 화면에서 폴더처럼 표시되는 전체·미분류·즐겨찾기·최근 삭제는 `folders` 행으로 저장하지 않고 링크 조회 조건으로 표현한다. 최근 삭제는 삭제된 폴더가 아니라 soft delete된 링크 목록이다.
+- 전체·미분류·즐겨찾기·최근 삭제는 링크 조회 조건이다. 최근 삭제에는 삭제 후 720시간이 지나지 않은 링크만 포함한다.
+- 영구 삭제 시 [link_deletion_logs](./tables/link_deletion_logs.md)에 링크 ID, 사용자 ID, 저장 시각, 삭제 시각을 기록한다. 원본 링크와의 외래 키는 없다.
 - `tags`는 `(link_id, user_id)` 복합 FK로 `links(id, user_id)`를 참조해 태그·링크의 소유자 정합성을 DB에서 강제한다. 이를 위해 `links`에 `(id, user_id)` 유니크 제약을 둔다. `tags`는 `users`를 직접 참조하지 않고(단독 FK 제거), 소유자·사용자 존재는 `links`를 통해 커버한다.
 - `refresh_tokens`는 토큰 원문 대신 해시만 저장하고 RTR(rotation) 방식으로 재사용을 탐지한다.
 - 세부 컬럼·제약·인덱스는 `docs/database/tables/`의 테이블별 문서를 참조한다.
@@ -167,5 +175,5 @@ erDiagram
 
 ## 비동기 처리
 
-- 링크 저장 후 현재 프로세스에서 메타데이터·대표 이미지 수집, 이미지 색상 추출, AI 요약·태그·임베딩 생성을 비동기로 실행한다. 큐와 재시도 정책은 후속 작업이다.
+- 링크 저장 후 현재 프로세스에서 메타데이터·대표 이미지 수집, 이미지 색상 추출, AI 요약·태그·임베딩 생성을 비동기로 실행한다. 실패한 작업은 [링크 분석 큐](../deploy/sqs-link-analysis.md)로 재시도한다.
 - 이미지 색상은 선택적 보강 정보로 처리한다. 추출 실패 시 이미지 URL은 보존하며, 요약·태그·임베딩의 전체 성공 상태에는 영향을 주지 않는다.

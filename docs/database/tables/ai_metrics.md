@@ -33,7 +33,7 @@ erDiagram
 | 필드 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
 | id | uuid | Y | AI metric 식별자 |
-| user_link_id | bigint | Y | LLM 호출 대상인 사용자 저장 링크 ID. 대상 테이블명은 미정이며 물리 FK 없이 논리 참조 |
+| user_link_id | bigint | Y | LLM 호출 대상 링크 ID. `links.id`와 같으며 영구 삭제 후에도 [삭제 이력](./link_deletion_logs.md)의 `link_id`로 조회 가능 |
 | task_type | varchar | Y | 호출 목적을 구분하는 metrics 분류값 |
 | status | varchar | Y | LLM 호출 결과. `SUCCESS`, `FAILED` |
 | model_provider | varchar | Y | 실제 호출 provider. `openai`, `gemini` |

@@ -6,6 +6,7 @@ import { DatabaseModule } from './config/database/database.module'
 import { validateEnvironment } from './config/environment'
 import { SqsModule } from './infrastructure/sqs/sqs.module'
 import { AuthModule } from './modules/auth/auth.module'
+import { BatchModule } from './modules/batch/batch.module'
 import { FolderModule } from './modules/folder/folder.module'
 import { LinkModule } from './modules/link/link.module'
 import { RecommendationModule } from './modules/recommendation/recommendation.module'
@@ -22,6 +23,7 @@ import { AppService } from './app.service'
         ScheduleModule.forRoot(),
         DatabaseModule,
         SqsModule,
+        BatchModule,
         FolderModule,
         LinkModule,
         RecommendationModule,

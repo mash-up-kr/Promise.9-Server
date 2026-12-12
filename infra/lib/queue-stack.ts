@@ -1,5 +1,6 @@
 import {
     aws_iam as iam,
+    aws_scheduler as scheduler,
     aws_sqs as sqs,
     CfnOutput,
     Duration,
@@ -29,17 +30,29 @@ const QUEUE_SECURITY_OPTIONS = {
     enforceSSL: true,
 } as const
 
-// 링크 분석 재시도 큐와 DLQ, 그리고 런타임이 사용할 IAM 사용자를 정의한다.
+// 링크 분석 재시도와 일일 배치의 큐, 스케줄, 런타임 권한을 관리한다.
 export class QueueStack extends Stack {
     constructor(scope: Construct, id: string, props?: StackProps) {
         super(scope, id, props)
 
-        const production = this.createLinkAnalysisQueue(
+        const { queue: production } = this.createQueuePair(
             'Production',
             QUEUE_NAME,
+            VISIBILITY_TIMEOUT,
         )
 
-        this.grantRuntimeAccess(production)
+        const { queue: daily, deadLetterQueue } = this.createQueuePair(
+            'DailyBatch',
+            'promise9-daily-batch',
+            Duration.minutes(15),
+        )
+        this.createDailyBatchSchedule(daily, deadLetterQueue)
+        this.grantRuntimeAccess(production, daily)
+        new CfnOutput(this, 'DailyBatchQueueUrl', {
+            value: daily.queueUrl,
+            description:
+                'production 배포의 SQS_DAILY_BATCH_QUEUE_URL에 넣을 값',
+        })
 
         new CfnOutput(this, 'ProductionQueueUrl', {
             value: production.queueUrl,
@@ -49,10 +62,11 @@ export class QueueStack extends Stack {
     }
 
     // 큐와 DLQ를 한 쌍으로 만든다. 스택을 지워도 남은 메시지가 사라지지 않도록 보존한다.
-    private createLinkAnalysisQueue(
+    private createQueuePair(
         idPrefix: string,
         queueName: string,
-    ): sqs.Queue {
+        visibilityTimeout: Duration,
+    ) {
         const deadLetterQueue = new sqs.Queue(this, `${idPrefix}DeadLetter`, {
             queueName: `${queueName}-dlq`,
             retentionPeriod: Duration.days(14),
@@ -62,7 +76,7 @@ export class QueueStack extends Stack {
 
         const queue = new sqs.Queue(this, `${idPrefix}Queue`, {
             queueName,
-            visibilityTimeout: VISIBILITY_TIMEOUT,
+            visibilityTimeout,
             retentionPeriod: RETENTION_PERIOD,
             receiveMessageWaitTime: RECEIVE_WAIT_TIME,
             deadLetterQueue: {
@@ -73,12 +87,46 @@ export class QueueStack extends Stack {
             removalPolicy: RemovalPolicy.RETAIN,
         })
 
-        return queue
+        return { queue, deadLetterQueue }
+    }
+
+    private createDailyBatchSchedule(
+        queue: sqs.Queue,
+        deadLetter: sqs.Queue,
+    ): void {
+        const role = new iam.Role(this, 'DailyBatchSchedulerRole', {
+            assumedBy: new iam.ServicePrincipal('scheduler.amazonaws.com', {
+                conditions: {
+                    StringEquals: { 'aws:SourceAccount': this.account },
+                },
+            }),
+        })
+        role.addToPolicy(
+            new iam.PolicyStatement({
+                actions: ['sqs:SendMessage'],
+                resources: [queue.queueArn, deadLetter.queueArn],
+            }),
+        )
+        new scheduler.CfnSchedule(this, 'DailyBatchSchedule', {
+            name: 'promise9-daily-batch',
+            scheduleExpression: 'cron(0 0 * * ? *)',
+            scheduleExpressionTimezone: 'Asia/Seoul',
+            flexibleTimeWindow: { mode: 'OFF' },
+            target: {
+                arn: queue.queueArn,
+                roleArn: role.roleArn,
+                input: JSON.stringify({
+                    jobType: 'DAILY_BATCH',
+                    scheduledAt: '<aws.scheduler.scheduled-time>',
+                }),
+                deadLetterConfig: { arn: deadLetter.queueArn },
+            },
+        })
     }
 
     // 액세스 키는 CloudFormation에 남기지 않기 위해 CDK에서 만들지 않는다.
     // 콘솔에서 발급해 GitHub Secrets(AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)에 넣는다.
-    private grantRuntimeAccess(queue: sqs.Queue): void {
+    private grantRuntimeAccess(queue: sqs.Queue, daily: sqs.Queue): void {
         const runtimeUser = new iam.User(this, 'AppRuntimeUser', {
             userName: RUNTIME_USER_NAME,
         })
@@ -91,6 +139,13 @@ export class QueueStack extends Stack {
                     'sqs:DeleteMessage',
                 ],
                 resources: [queue.queueArn],
+            }),
+        )
+
+        runtimeUser.addToPolicy(
+            new iam.PolicyStatement({
+                actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
+                resources: [daily.queueArn],
             }),
         )
 

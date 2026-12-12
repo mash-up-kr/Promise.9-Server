@@ -191,12 +191,11 @@ export class LinkService {
     }
 
     async remove(userId: number, linkId: number) {
-        await this.getOwnedLink(userId, linkId)
-
-        // "최근 삭제된 항목"으로 이동 (30일 유예 후 영구 삭제 — 배치는 추후)
+        // "최근 삭제된 항목"으로 이동 (30일 뒤 복원 기한 만료)
+        const now = new Date()
         await this.linkRepository.update(userId, linkId, {
-            deletedAt: new Date(),
-            updatedAt: new Date(),
+            deletedAt: now,
+            updatedAt: now,
             reminderOccurrenceId: null,
         })
     }

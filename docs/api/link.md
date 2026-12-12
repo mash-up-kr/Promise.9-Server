@@ -16,7 +16,7 @@ GET /links
 | `unassigned` | boolean | `false` | `true`이면 미분류 링크만 조회                                                                                          |
 | `favorite`   | boolean | `false` | `true`이면 즐겨찾기 링크만 조회                                                                                        |
 | `reminder`   | boolean | `false` | `true`이면 리마인드 설정 링크만 조회                                                                                   |
-| `deleted`    | boolean | `false` | `true`이면 soft delete된 링크만 조회                                                                                   |
+| `deleted`    | boolean | `false` | `true`이면 삭제 후 30일(720시간)이 지나지 않은 링크만 조회·검색 |
 | `q`          | string  | -       | 적용된 필터 범위 안에서 검색                                                                                           |
 | `sortBy`     | enum    | 조건별  | 일반 목록은 `savedAt`, `deleted=true`면 `deletedAt`. 명시 가능한 값은 `savedAt`, `viewedAt`, `reminderAt`, `deletedAt` |
 | `order`      | enum    | `desc`  | `asc`, `desc`                                                                                                          |
@@ -41,7 +41,7 @@ GET /links?folderId=3&favorite=true&q=피그마&limit=9
 
 ### 화면별 링크 목록 요청 예시
 
-아래 표는 기본 폴더를 정의하는 표가 아니라 같은 `GET /links`를 화면의 조회 목적에 맞게 사용하는 예시다. 전체·미분류·즐겨찾기·최근 삭제는 `folders` row가 아닌 링크 조회 조건이고, 특정 사용자 폴더는 `folderId`, 검색은 `q`를 사용한다. 특히 최근 삭제는 삭제된 폴더가 아니라 soft delete된 링크를 뜻한다.
+전체·미분류·즐겨찾기·최근 삭제는 `GET /links`의 조회 조건이다. 특정 사용자 폴더는 `folderId`, 검색은 `q`를 사용한다.
 
 | 화면         | 요청                                                           |
 | ------------ | -------------------------------------------------------------- |
@@ -49,6 +49,7 @@ GET /links?folderId=3&favorite=true&q=피그마&limit=9
 | 미분류       | `GET /links?unassigned=true`                                   |
 | 즐겨찾기     | `GET /links?favorite=true`                                     |
 | 최근 삭제    | `GET /links?deleted=true`                                      |
+| 최근 삭제 내 검색 | `GET /links?deleted=true&q=피그마` |
 | 특정 폴더    | `GET /links?folderId=3`                                        |
 | 검색 결과    | `GET /links?q=피그마`                                          |
 | 최근 저장    | `GET /links?sortBy=savedAt&order=desc&limit=9`                 |
@@ -354,7 +355,7 @@ DELETE /links/{linkId}
 
 **Response `204`** No Content
 
-링크는 즉시 제거하지 않고 soft delete하여 최근 삭제 화면으로 이동한다.
+링크를 최근 삭제로 이동한다. 이미 삭제한 링크, 다른 사용자의 링크, 존재하지 않는 링크에는 `404`(`930001`)를 반환한다. 다시 삭제해도 [복구 기한](../policy/delete.md)은 연장되지 않는다.
 
 ## 링크 복구
 
@@ -362,7 +363,10 @@ DELETE /links/{linkId}
 POST /links/{linkId}/restore
 ```
 
-최근 삭제된 링크를 미분류 상태로 복구한다.
+삭제 후 30일(720시간)이 지나기 전에 요청하면 미분류(`folderId=null`)로 복구한다.
+
+- 기한이 지났거나 다른 사용자 소유이거나 존재하지 않는 링크는 `404`(`930001`)를 반환한다.
+- 이미 활성 상태인 링크는 `409`(`930002`)를 반환한다.
 
 **Response `201`**
 
@@ -383,13 +387,6 @@ POST /links/{linkId}/restore
 POST /links/{linkId}/view
 ```
 
-상세 화면을 5초 이상 본 시점에 프론트가 한 번 호출한다. 상세 조회 GET 요청 자체는 조회 시각과 조회수를 변경하지 않는다. 서버는 현재 시각을 `viewedAt`으로 기록하고, 링크에 폴더가 있으면 해당 폴더의 `viewCount`를 1 증가시킨다. Request Body는 없다.
+상세 화면을 5초 이상 본 시점에 프론트가 한 번 호출한다. 상세 조회 GET 요청 자체는 조회 시각과 조회수를 변경하지 않는다. 서버는 마지막 조회 시각을 `viewedAt`으로 기록하고, 링크에 폴더가 있으면 해당 폴더의 `viewCount`를 1 증가시킨다. Request Body는 없다.
 
 **Response `204`** No Content
-
-## 후속 정책 결정
-
-| 항목        | 내용                                                                          |
-| ----------- | ----------------------------------------------------------------------------- |
-| 조회 데이터 | 현재는 마지막 조회 시각만 저장하며 조회 횟수·이력이 필요하면 별도 테이블 검토 |
-| 영구 삭제   | 사용자가 즉시 영구 삭제할 수 있는 API 제공 여부                               |

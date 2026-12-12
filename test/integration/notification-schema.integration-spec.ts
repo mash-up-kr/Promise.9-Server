@@ -2,9 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
+
+import { DatabaseService } from '../../src/config/database/database.service'
+import { DailyBatchService } from '../../src/modules/batch/daily-batch.service'
+import { LinkRepository } from '../../src/modules/link/link.repository'
 
 const databaseUrl = process.env.TEST_DATABASE_URL
 if (!databaseUrl || !new URL(databaseUrl).pathname.endsWith('_test')) {
@@ -51,6 +56,8 @@ describe('알림 스키마 (PostgreSQL)', () => {
     })
 
     afterEach(async () => {
+        await client`DELETE FROM push_histories WHERE user_id = ${userId}`
+        await client`DELETE FROM email_histories WHERE user_id = ${userId}`
         await client`DELETE FROM links WHERE id = ${linkId}`
         await client`DELETE FROM users WHERE id = ${userId}`
     })
@@ -262,13 +269,74 @@ describe('알림 스키마 (PostgreSQL)', () => {
             { status: 'RECEIPT_OK' },
             { status: 'RECEIPT_OK' },
         ])
-        await client`DELETE FROM links WHERE id = ${linkId}`
-        expect(
-            await client`SELECT id FROM email_histories WHERE link_id = ${linkId}`,
-        ).toHaveLength(0)
-        expect(
-            await client`SELECT id FROM push_histories WHERE link_id = ${linkId}`,
-        ).toHaveLength(0)
+    })
+
+    it('만료 배치는 이메일·푸시 발송 이력을 보존하고 만료 링크의 참조만 비운다', async () => {
+        const rollback = new Error('테스트 트랜잭션 롤백')
+        await expect(
+            drizzle(client).transaction(async (tx) => {
+                await tx.execute(
+                    sql`UPDATE links SET deleted_at = '2000-01-01T00:00:00Z' WHERE id = ${linkId}`,
+                )
+                const [active] = await tx.execute<{ id: string }>(sql`
+                INSERT INTO links (user_id, original_url, normalized_url)
+                VALUES (${userId}, 'active', 'active') RETURNING id
+            `)
+                for (const id of [linkId, active.id]) {
+                    await tx.execute(sql`
+                    INSERT INTO email_histories (user_id, link_id, occurrence_id, status, ses_message_id)
+                    VALUES (${userId}, ${id}, ${occurrenceId}, 'ACCEPTED', 'ses-id')
+                `)
+                    await tx.execute(sql`
+                    INSERT INTO push_histories (user_id, link_id, occurrence_id, status, ticket_id)
+                    VALUES (${userId}, ${id}, ${occurrenceId}, 'ACCEPTED', 'ticket-id')
+                `)
+                    await tx.execute(sql`
+                    INSERT INTO tags (user_id, link_id, name, normalized_name, source_type)
+                    VALUES (${userId}, ${id}, 'tag', 'tag', 'user')
+                `)
+                }
+                const repository = new LinkRepository({
+                    db: tx,
+                } as unknown as DatabaseService)
+                const batch = new DailyBatchService(repository)
+                const scheduledAt = new Date('2000-01-31T00:00:00Z')
+                await batch.run(scheduledAt)
+                await expect(batch.run(scheduledAt)).resolves.toBe(0)
+                expect(
+                    await tx.execute(
+                        sql`SELECT link_id FROM tags WHERE user_id = ${userId}`,
+                    ),
+                ).toEqual([{ link_id: active.id }])
+                expect(
+                    await tx.execute(
+                        sql`SELECT link_id FROM link_deletion_logs WHERE user_id = ${userId}`,
+                    ),
+                ).toEqual([{ link_id: linkId }])
+                for (const [table, providerColumn, providerId] of [
+                    ['email_histories', 'ses_message_id', 'ses-id'],
+                    ['push_histories', 'ticket_id', 'ticket-id'],
+                ]) {
+                    const rows = await tx.execute(sql`
+                    SELECT link_id, status, ${sql.identifier(providerColumn)} AS provider_id FROM ${sql.identifier(table)}
+                    WHERE user_id = ${userId} AND occurrence_id = ${occurrenceId} ORDER BY id
+                `)
+                    expect(rows).toEqual([
+                        {
+                            link_id: null,
+                            status: 'ACCEPTED',
+                            provider_id: providerId,
+                        },
+                        {
+                            link_id: active.id,
+                            status: 'ACCEPTED',
+                            provider_id: providerId,
+                        },
+                    ])
+                }
+                throw rollback
+            }),
+        ).rejects.toBe(rollback)
     })
 
     it('사용자 영구 삭제는 토큰과 설정을 함께 삭제한다', async () => {
