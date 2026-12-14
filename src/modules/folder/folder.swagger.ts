@@ -69,7 +69,7 @@ ${LINK_LIST_ITEMS_DESCRIPTION}
 `
 
 const REMOVE_FOLDER_DESCRIPTION = `
-사용자가 생성한 실제 폴더 row를 삭제하고, 해당 폴더의 활성 링크는 삭제하지 않은 채 미분류로 이동합니다. 폴더 처리와 링크 이동은 하나의 transaction으로 실행합니다.
+사용자가 생성한 실제 폴더 row를 삭제하고, 해당 폴더의 활성 링크도 최근 삭제로 이동합니다. 링크는 삭제 시각부터 30일 동안 조회·복구할 수 있으며 복구 시 미분류로 이동합니다. 이미 삭제된 링크의 삭제 시각과 복구 기한은 유지합니다. 폴더 처리와 링크 이동은 하나의 transaction으로 실행합니다.
 
 ${LINK_LIST_ITEMS_DESCRIPTION}
 `
@@ -253,7 +253,7 @@ export const ApiUpdateFolder = () =>
 export const ApiRemoveFolder = () =>
     applyDecorators(
         ApiOperation({
-            summary: '폴더 삭제 (하위 링크는 미분류로 이동)',
+            summary: '폴더 삭제 (하위 링크도 최근 삭제로 이동)',
             description: REMOVE_FOLDER_DESCRIPTION,
         }),
         ApiParam({

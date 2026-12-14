@@ -1,3 +1,6 @@
+import { SQL } from 'drizzle-orm'
+import { PgDialect } from 'drizzle-orm/pg-core'
+
 import { BaseException } from '../../common/exception/base.exception'
 import { DatabaseService } from '../../config/database/database.service'
 
@@ -17,11 +20,21 @@ describe('FolderRepository', () => {
         return query
     }
 
-    it('폴더의 활성 링크를 삭제하지 않고 미분류로 이동한 뒤 폴더를 삭제한다', async () => {
+    it('폴더의 활성 링크를 최근 삭제로 이동하고 알림 식별자를 비운 뒤 폴더를 삭제한다', async () => {
         const selectQuery = folderSelectQuery([{ id: 7 }])
         const updateQuery = {
-            set: jest.fn<unknown, [{ folderId: null; updatedAt: Date }]>(),
-            where: jest.fn().mockResolvedValue(undefined),
+            set: jest.fn<
+                unknown,
+                [
+                    {
+                        folderId: null
+                        deletedAt: Date
+                        updatedAt: Date
+                        reminderOccurrenceId: null
+                    },
+                ]
+            >(),
+            where: jest.fn<Promise<void>, [SQL]>().mockResolvedValue(undefined),
         }
         updateQuery.set.mockReturnValue(updateQuery)
         const deleteQuery = {
@@ -41,16 +54,21 @@ describe('FolderRepository', () => {
             db,
         } as unknown as DatabaseService)
 
-        await repository.removeAndUnassignLinks(3, 7)
+        await repository.removeAndDeleteLinks(3, 7)
 
         expect(updateQuery.set).toHaveBeenCalledTimes(1)
         const updatePatch = updateQuery.set.mock.calls[0][0]
         expect(updatePatch.folderId).toBeNull()
         expect(updatePatch.updatedAt).toBeInstanceOf(Date)
-        expect(Object.keys(updatePatch).sort()).toEqual([
-            'folderId',
-            'updatedAt',
-        ])
+        expect(updatePatch.deletedAt).toEqual(updatePatch.updatedAt)
+        expect(updatePatch.reminderOccurrenceId).toBeNull()
+        const condition = new PgDialect({ casing: 'snake_case' }).sqlToQuery(
+            updateQuery.where.mock.calls[0][0],
+        )
+        expect(condition.sql).toContain('"links"."folder_id" = $1')
+        expect(condition.sql).toContain('"links"."user_id" = $2')
+        expect(condition.sql).toContain('"links"."deleted_at" is null')
+        expect(condition.params).toEqual([7, 3])
         expect(tx.delete).toHaveBeenCalledTimes(1)
         expect(deleteQuery.where).toHaveBeenCalledTimes(1)
     })
@@ -72,7 +90,7 @@ describe('FolderRepository', () => {
         } as unknown as DatabaseService)
 
         await expect(
-            repository.removeAndUnassignLinks(3, 7),
+            repository.removeAndDeleteLinks(3, 7),
         ).rejects.toBeInstanceOf(BaseException)
         expect(tx.update).not.toHaveBeenCalled()
         expect(tx.delete).not.toHaveBeenCalled()
