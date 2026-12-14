@@ -165,6 +165,37 @@ describe('Instagram 이미지 선택', () => {
         ).toBeNull()
     })
 
+    it.each(['p', 'tv'])(
+        '%s에서 프로필 이미지를 건너뛰고 게시물 이미지를 선택한다',
+        (kind) => {
+            const avatar =
+                'https://scontent.cdninstagram.com/v/t51.2885-19/avatar.jpg?ig_cache_key=abc'
+            const post =
+                'https://scontent.cdninstagram.com/v/t39.30808-6/post.jpg?ig_cache_key=def'
+
+            expect(
+                selectInstagramImage(
+                    new URL(`https://instagram.com/${kind}/example`),
+                    [avatar, post],
+                ),
+            ).toBe(post)
+        },
+    )
+
+    it.each(['p/example', 'tv/example', 'author'])(
+        '%s에서 게시물 이미지가 없으면 프로필 이미지를 선택한다',
+        (path) => {
+            const avatar =
+                'https://scontent.cdninstagram.com/v/t51.2885-19/avatar.jpg?ig_cache_key=abc'
+
+            expect(
+                selectInstagramImage(new URL(`https://instagram.com/${path}`), [
+                    avatar,
+                ]),
+            ).toBe(avatar)
+        },
+    )
+
     it('Reel의 추천 게시물 이미지를 대표 이미지로 오인하지 않는다', () => {
         expect(
             selectInstagramImage(

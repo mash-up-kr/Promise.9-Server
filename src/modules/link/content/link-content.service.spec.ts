@@ -905,7 +905,10 @@ Add a comment...*Instagram*`
                 title: 'Instagram',
                 description: null,
                 content: value,
-                imageLinks: [cover],
+                imageLinks: [
+                    'https://scontent.cdninstagram.com/v/t51.2885-19/avatar.jpg?ig_cache_key=abc',
+                    cover,
+                ],
             },
         })
 
