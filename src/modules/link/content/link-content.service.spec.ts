@@ -899,60 +899,75 @@ ${value}
 View all 24 comments
 
 Add a comment...*Instagram*`
-        const outcome = (value: string | null) => ({
+        const outcome = (value: string | null, imageLinks = [cover]) => ({
             status: 'SUCCESS' as const,
             content: {
                 title: 'Instagram',
                 description: null,
                 content: value,
-                imageLinks: [cover],
+                imageLinks,
             },
         })
 
         beforeEach(() => tinyFishFetchClient.isEnabled.mockReturnValue(true))
 
-        it.each([
-            ['p', 'preview'],
-            ['p', 'collect'],
-            ['reel', 'preview'],
-            ['reel', 'collect'],
-        ] as const)(
-            '%s %s에서 한 번의 요청으로 캡션과 이미지를 반환한다',
-            async (kind, method) => {
-                tinyFishFetchClient.fetch.mockResolvedValueOnce(
+        it.each(['p', 'reel'])(
+            '%s 미리보기와 저장 수집은 각각 captioned embed 한 번으로 끝난다',
+            async (kind) => {
+                const url = `https://www.instagram.com/${kind}/DX7lzTOJ1p6/?igsh=test`
+                const embed = new URL(
+                    `https://www.instagram.com/${kind}/DX7lzTOJ1p6/embed/captioned/`,
+                )
+                tinyFishFetchClient.fetch.mockResolvedValue(
                     outcome(raw(caption)),
                 )
-                const result = await service[method](
-                    `https://www.instagram.com/${kind}/DX7lzTOJ1p6/?igsh=test`,
-                )
-                expect(result).toMatchObject(
-                    method === 'preview'
-                        ? {
-                              title: '캡션 첫 줄',
-                              thumbnailUrl: cover,
-                              source: 'instagram.com',
-                          }
-                        : {
-                              title: '캡션 첫 줄',
-                              description: caption,
-                              content: null,
-                              image: { url: cover, source: 'tinyfish' },
-                          },
-                )
-                if (method === 'collect') {
-                    expect(result).not.toHaveProperty(
-                        'analysisUnavailableReason',
-                    )
-                }
-                expect(tinyFishFetchClient.fetch).toHaveBeenCalledTimes(1)
-                expect(tinyFishFetchClient.fetch).toHaveBeenCalledWith(
-                    new URL(
-                        `https://www.instagram.com/${kind}/DX7lzTOJ1p6/embed/captioned/`,
-                    ),
-                )
+
+                await expect(service.preview(url)).resolves.toEqual({
+                    title: '캡션 첫 줄',
+                    thumbnailUrl: cover,
+                    source: 'instagram.com',
+                })
+                expect(tinyFishFetchClient.fetch.mock.calls).toEqual([[embed]])
+
+                await expect(service.collect(url)).resolves.toEqual({
+                    title: '캡션 첫 줄',
+                    description: caption,
+                    content: null,
+                    image: { url: cover, source: 'tinyfish' },
+                })
+                expect(tinyFishFetchClient.fetch.mock.calls).toEqual([
+                    [embed],
+                    [embed],
+                ])
                 expect(fetchSpy).not.toHaveBeenCalled()
             },
         )
+
+        it('이미지가 없어도 작성자 글만 AI 분석에 전달하고 추가 조회하지 않는다', async () => {
+            const text = [
+                'author',
+                'View more on Instagram',
+                'author',
+                '성수동 카페 5곳',
+                'View all 2 comments',
+                'reader',
+                '이건 다른 사람의 댓글입니다',
+                'Add a comment...',
+            ].join('\n')
+            tinyFishFetchClient.fetch.mockResolvedValueOnce(outcome(text, []))
+            const collected = await service.collect(
+                'https://instagram.com/reel/DX7lzTOJ1p6/',
+            )
+            expect(collected).toMatchObject({
+                title: '성수동 카페 5곳',
+                description: '성수동 카페 5곳',
+                content: null,
+                image: null,
+            })
+            expect(collected).not.toHaveProperty('analysisUnavailableReason')
+            expect(tinyFishFetchClient.fetch).toHaveBeenCalledTimes(1)
+            expect(fetchSpy).not.toHaveBeenCalled()
+        })
 
         it('긴 캡션은 설명 2,000자로 반환하고 중복 본문은 비운다', async () => {
             const longCaption = '제목\n\n' + '가'.repeat(2200)
@@ -968,21 +983,11 @@ Add a comment...*Instagram*`
             })
         })
 
-        it('이미지가 없더라도 원본이나 다른 embed를 추가 요청하지 않는다', async () => {
-            const result = outcome(raw(caption))
-            result.content.imageLinks = []
-            tinyFishFetchClient.fetch.mockResolvedValueOnce(result)
-            expect(
-                await service.collect(
-                    'https://instagram.com/reel/DX7lzTOJ1p6/',
-                ),
-            ).toMatchObject({ description: caption, image: null })
-            expect(tinyFishFetchClient.fetch).toHaveBeenCalledTimes(1)
-        })
-
         it('캡션 없는 응답은 UI를 저장하지 않고 AI 분석 불가를 표시한다', async () => {
             tinyFishFetchClient.fetch.mockResolvedValueOnce(
-                outcome('author\nView profile\nLike\nComment'),
+                outcome(
+                    'author\nView more on Instagram\nauthor\nView all 2 comments\nreader\n댓글만 있어요\nAdd a comment...',
+                ),
             )
             const result = await service.collect(
                 'https://instagram.com/reel/DX7lzTOJ1p6/',

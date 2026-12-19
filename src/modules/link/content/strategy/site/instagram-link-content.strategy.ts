@@ -37,18 +37,19 @@ export function normalizeInstagramContent(
     const caption = parseInstagramCaption(content.content)
     return {
         ...content,
-        title: caption ? limitInstagramPostTitle(caption.split('\n')[0]) : null,
+        title: caption ? pickInstagramPostTitle(caption) : null,
         description: caption,
         // 캡션은 description 하나로 DB와 AI에 전달한다.
         content: null,
     }
 }
 
-function limitInstagramPostTitle(title: string): string | null {
-    return (
-        Array.from(title).slice(0, INSTAGRAM_POST_TITLE_MAX_LENGTH).join('') ||
-        null
-    )
+function pickInstagramPostTitle(caption: string): string {
+    // 목록에서 식별할 수 있도록 구분선이나 이모지로 시작하면 다음 문장을 찾는다.
+    // 이모지만 있는 캡션도 원문과 기존 분석 입력은 유지한다.
+    const lines = caption.split('\n')
+    const title = lines.find((line) => /[\p{L}\p{N}]/u.test(line)) ?? lines[0]
+    return Array.from(title).slice(0, INSTAGRAM_POST_TITLE_MAX_LENGTH).join('')
 }
 
 export function selectInstagramImage(

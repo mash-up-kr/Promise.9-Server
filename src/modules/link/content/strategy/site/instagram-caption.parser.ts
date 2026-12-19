@@ -1,45 +1,102 @@
-// TinyFish의 captioned embed Markdown에서 작성자 캡션만 추출한다.
-// 경계를 식별할 수 없으면 UI 문구를 본문으로 저장하지 않고 null을 반환한다.
-export function parseInstagramCaption(text: string | null): string | null {
-    if (!text) return null
+const VIEW_MORE = 'View more on Instagram'
+const LIKES = /^(?:[\d,.]+[KM]? likes?|Be the first to like this)$/i
+const ACTION = /^(?:Like|Comment|Share|Save|Follow|Play)$/
+const ACCOUNT = /^(?!\.+$)[A-Za-z0-9_.]{1,30}(?:\*?Verified\*?)?$/
+const PROFILE_STATS = /^[\d,.]+[KM]? posts? · [\d,.]+[KM]? followers?$/i
+const COMMENT_INPUT = /^Add a comment(?:\.\.\.|…)(?:\*?Instagram\*?)?$/
+const COMMENT_LINK = /^View all [\d,.]+ comments?$/
 
-    const normalized = text.replace(/\r\n?/g, '\n').trim()
-    const lines = normalized.split('\n').map((line) => line.trim())
-    const profileIndex = lines.indexOf('View profile')
-    if (profileIndex < 1 || profileIndex > 12) return null
+// 본문 단락은 그대로 두고 헤더와 댓글 경계를 찾을 때만 빈 줄을 건너뛴다.
+function nextLine(lines: string[], from: number): number {
+    while (lines[from] === '') from++
+    return from
+}
 
-    // 음악·재생 버튼·프로필 카드가 끼어드는 형식도 있다. 캡션은
-    // 헤더의 좋아요 표시와 그 바로 다음 작성자 이름 뒤에서 시작한다.
-    const likesPattern =
-        /^(?:[\d,.]+(?:[KM])? likes?|Be the first to like this)$/i
-    const likesOffset = lines
-        .slice(profileIndex + 1, profileIndex + 33)
-        .findIndex((line) => likesPattern.test(line))
-    if (likesOffset < 0) return null
-    let cursor = profileIndex + 2 + likesOffset
-    while (lines[cursor] === '') cursor++
-    const captionAuthor = lines[cursor]?.replace(/\\_/g, '_')
-    // 상단에는 공동 작성자나 표시 이름이 합쳐질 수 있으므로 비교하지 않는다.
-    // 좋아요 바로 다음 줄이 계정명인지만 확인해 캡션 시작을 식별한다.
-    if (
-        !captionAuthor ||
-        !/^[A-Za-z0-9_.]{1,30}(?:\*?Verified\*?)?$/.test(captionAuthor)
-    ) {
-        return null
+function skipActions(lines: string[], from: number): number {
+    let i = from
+    while (ACTION.test(lines[i])) i = nextLine(lines, i + 1)
+    return i
+}
+
+function findCaptionStart(lines: string[]): number | null {
+    const profile = lines.indexOf('View profile')
+    const marker = lines.findIndex(
+        (line, i) =>
+            line === VIEW_MORE ||
+            (profile !== -1 && i > profile && LIKES.test(line)),
+    )
+    if (marker === -1) return null
+
+    const first = nextLine(lines, marker + 1)
+    const afterButton = lines[marker] === VIEW_MORE
+    let i = afterButton ? skipActions(lines, first) : first
+    const header = lines.slice(0, marker)
+
+    // 낯선 버튼이 섞여도 이어지는 좋아요 줄로 작성자 위치를 찾는다.
+    // 이미 확인된 작성자 뒤의 '123 likes'는 본문으로 남긴다.
+    if (afterButton && !LIKES.test(lines[i]) && !header.includes(lines[i])) {
+        const following = skipActions(lines, nextLine(lines, i + 1))
+        if (LIKES.test(lines[following])) i = following
+    }
+    if (afterButton && LIKES.test(lines[i])) i = nextLine(lines, i + 1)
+    const candidate = lines[i]
+    if (!candidate || candidate === VIEW_MORE) return null
+    if (!ACCOUNT.test(candidate)) return i
+
+    const next = nextLine(lines, i + 1)
+    if (PROFILE_STATS.test(lines[next])) {
+        return skipActions(lines, nextLine(lines, next + 1))
     }
 
-    const body = lines
-        .slice(cursor + 1)
-        .join('\n')
-        .trim()
-    const footer =
-        /\n+Add a comment(?:\.\.\.|…)(?:\*Instagram\*|\n*Instagram)\s*$/
-    if (!footer.test(body)) return null
+    const afterControls = !afterButton || i !== first
+    if (
+        afterControls ||
+        header.includes(candidate) ||
+        candidate.endsWith('*Verified*')
+    ) {
+        return next
+    }
 
-    const caption = body
-        .replace(footer, '')
-        .replace(/(?:^|\n+)View all [\d,.]+ comments?\s*$/, '')
-        .replace(/\\([\\`*_[\]{}()#+.!<>~-])/g, '$1')
+    // 계정명처럼 보이는 첫 줄뿐이라면 작성자 정보를 본문으로 쓰지 않는다.
+    // 뒤에 문장이 이어지면 첫 줄도 제목일 수 있으므로 함께 보존한다.
+    return lines.slice(next).some((line) => /[\p{L}\p{N}]/u.test(line))
+        ? i
+        : next
+}
+
+function findCaptionEnd(lines: string[]): number | null {
+    let end = lines.length
+    if (lines[end - 1] === 'Instagram') {
+        end--
+        while (lines[end - 1] === '') end--
+    }
+    const input = COMMENT_INPUT.test(lines[end - 1])
+    if (input) end--
+
+    // 마지막 댓글 링크 뒤에 계정명과 댓글이 이어지면 해당 블록을 통째로 제외한다.
+    for (let i = end - 1; i >= 0; i--) {
+        if (!COMMENT_LINK.test(lines[i])) continue
+        const next = nextLine(lines, i + 1)
+        if (
+            next >= end ||
+            (ACCOUNT.test(lines[next]) && nextLine(lines, next + 1) < end)
+        ) {
+            return i
+        }
+    }
+    return input ? end : null
+}
+
+export function parseInstagramCaption(text: string | null): string | null {
+    if (!text) return null
+    const lines = text
+        .replace(/\r\n?/g, '\n')
         .trim()
-    return caption || null
+        .split('\n')
+        .map((line) => line.trim().replace(/\\([\\`*_[\]{}()#+.!<>~-])/g, '$1'))
+    const end = findCaptionEnd(lines)
+    if (end === null) return null
+    const post = lines.slice(0, end)
+    const start = findCaptionStart(post)
+    return start === null ? null : post.slice(start).join('\n').trim() || null
 }
