@@ -3,11 +3,7 @@ import { Injectable, Logger } from '@nestjs/common'
 import { BaseException } from '../../../common/exception/base.exception'
 import { ListLinksQueryInput } from '../dto/link.dto'
 import { EmbeddingService } from '../embedding/embedding.service'
-import {
-    MAX_SEARCH_RESULTS,
-    SEARCH_TEXT_CANDIDATE_LIMIT,
-    SEARCH_VECTOR_CANDIDATE_LIMIT,
-} from '../link.constants'
+import { SEARCH_VECTOR_CANDIDATE_LIMIT } from '../link.constants'
 import { LinkRow } from '../link.schema'
 import { LINK_ERROR } from '../link-error.constant'
 import { tokenizeLinkText } from '../link-similarity.util'
@@ -24,7 +20,6 @@ import {
     RankedSearchCandidate,
     rankSearchCandidates,
 } from './search-ranking'
-import { SEARCH_QUERY_TOKEN_LIMIT } from './search-ranking.constant'
 
 export type SearchResultRow = Pick<
     LinkRow,
@@ -39,7 +34,6 @@ export type SearchResultRow = Pick<
 type ScoredLink = { row: SearchResultRow; score: number }
 
 // 검색 결과 한 페이지. rows는 다음 페이지 판단을 위해 limit + 1개까지 담긴다.
-// 운영 검색은 관련도 상위 MAX_SEARCH_RESULTS 안에서만 커서 페이지네이션한다.
 type SearchPage = { rows: ScoredLink[]; totalCount: number }
 
 type QueryRankingResult = {
@@ -67,7 +61,7 @@ export class SearchService {
             query,
             input,
         )
-        const capped = ranked
+        const sorted = ranked
             .map((candidate) => ({
                 id: candidate.id,
                 score: roundSearchScore(candidate.score),
@@ -77,8 +71,7 @@ export class SearchService {
             .sort(
                 (left, right) => right.score - left.score || right.id - left.id,
             )
-            .slice(0, MAX_SEARCH_RESULTS)
-        const page = takeSearchPage(capped, cursor, input.limit)
+        const page = takeSearchPage(sorted, cursor, input.limit)
         const candidateById = new Map(
             candidates.map((candidate) => [candidate.id, candidate]),
         )
@@ -91,7 +84,7 @@ export class SearchService {
                     ? [{ row: candidate, score: rankedCandidate.score }]
                     : []
             }),
-            totalCount: capped.length,
+            totalCount: sorted.length,
         }
     }
 
@@ -100,11 +93,8 @@ export class SearchService {
         query: string,
         scope: ListLinksQueryInput,
     ): Promise<QueryRankingResult> {
-        const tokens = this.candidateTokens(query)
-        const textCandidateOptions = {
-            limit: SEARCH_TEXT_CANDIDATE_LIMIT,
-            scope,
-        }
+        const queryTokens = new Set(tokenizeLinkText(query))
+        const tokens = [...queryTokens]
         const vectorCandidateOptions = {
             limit: SEARCH_VECTOR_CANDIDATE_LIMIT,
             scope,
@@ -130,25 +120,21 @@ export class SearchService {
             contentIds,
             { queryEmbedding, vectorIds },
         ] = await Promise.all([
-            this.searchRepository.findTitleCandidateIds(
-                userId,
-                tokens,
-                textCandidateOptions,
-            ),
+            this.searchRepository.findTitleCandidateIds(userId, tokens, scope),
             this.searchRepository.findFolderKeywordCandidateIds(
                 userId,
                 tokens,
-                textCandidateOptions,
+                scope,
             ),
             this.searchRepository.findTagKeywordCandidateIds(
                 userId,
                 tokens,
-                textCandidateOptions,
+                scope,
             ),
             this.searchRepository.findContentCandidateIds(
                 userId,
                 tokens,
-                textCandidateOptions,
+                scope,
             ),
             semanticCandidatesPromise,
         ])
@@ -158,12 +144,12 @@ export class SearchService {
             queryEmbedding,
             scope,
         )
-        const rankingQuery = tokens.join(' ')
         const ranked = rankSearchCandidates(
             candidates.map((candidate) => {
                 const features = {
                     title: candidate.title,
                     aiSummary: candidate.aiSummary,
+                    memo: candidate.memo,
                     folder: candidate.folderName,
                     tags: candidate.tags,
                     content: this.buildAuxiliarySearchText(candidate),
@@ -172,7 +158,7 @@ export class SearchService {
 
                 return {
                     id: candidate.id,
-                    signals: calculateSearchSignals(rankingQuery, features),
+                    signals: calculateSearchSignals(queryTokens, features),
                 }
             }),
         )
@@ -197,7 +183,6 @@ export class SearchService {
 
     private buildAuxiliarySearchText(candidate: SearchLinkCandidate): string {
         return [
-            candidate.memo,
             candidate.domain,
             candidate.originalUrl,
             candidate.finalUrl,
@@ -205,13 +190,6 @@ export class SearchService {
         ]
             .filter((value): value is string => Boolean(value))
             .join(' ')
-    }
-
-    private candidateTokens(text: string): string[] {
-        return [...new Set(tokenizeLinkText(text))].slice(
-            0,
-            SEARCH_QUERY_TOKEN_LIMIT,
-        )
     }
 
     private unionIds(...groups: readonly number[][]): number[] {

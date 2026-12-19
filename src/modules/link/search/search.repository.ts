@@ -5,10 +5,8 @@ import {
     cosineDistance,
     desc,
     eq,
-    inArray,
     isNotNull,
     isNull,
-    or,
     SQL,
     sql,
 } from 'drizzle-orm'
@@ -40,7 +38,7 @@ export type SearchLinkCandidate = Pick<
     embeddingSimilarity: number | null
 }
 
-type SearchCandidateOptions = {
+type VectorCandidateOptions = {
     limit: number
     scope: ListLinksQueryInput
 }
@@ -56,7 +54,7 @@ export class SearchRepository {
     async findVectorCandidateIds(
         userId: number,
         queryEmbedding: number[],
-        options: SearchCandidateOptions,
+        options: VectorCandidateOptions,
     ): Promise<number[]> {
         const distance = cosineDistance(links.embedding, queryEmbedding)
         const rows = await this.db
@@ -77,7 +75,7 @@ export class SearchRepository {
     async findTitleCandidateIds(
         userId: number,
         tokens: readonly string[],
-        options: SearchCandidateOptions,
+        scope: ListLinksQueryInput,
     ): Promise<number[]> {
         const searchText = normalizedSearchText([
             sql`coalesce(${links.customTitle}, ${links.title})`,
@@ -86,22 +84,10 @@ export class SearchRepository {
 
         if (!keyword) return []
 
-        const matchCount = this.buildTokenMatchCount(searchText, tokens)
         const rows = await this.db
             .select({ id: links.id })
             .from(links)
-            .where(
-                and(
-                    ...buildLinkScopeConditions(userId, options.scope),
-                    keyword,
-                ),
-            )
-            .orderBy(
-                ...(matchCount ? [desc(matchCount)] : []),
-                desc(links.createdAt),
-                desc(links.id),
-            )
-            .limit(options.limit)
+            .where(and(...buildLinkScopeConditions(userId, scope), keyword))
 
         return rows.map((row) => row.id)
     }
@@ -109,16 +95,15 @@ export class SearchRepository {
     async findTagKeywordCandidateIds(
         userId: number,
         tokens: readonly string[],
-        options: SearchCandidateOptions,
+        scope: ListLinksQueryInput,
     ): Promise<number[]> {
         const searchText = normalizedSearchText([tags.normalizedName])
         const keyword = this.buildTokenKeywordCondition(searchText, tokens)
 
         if (!keyword) return []
 
-        const matchCount = this.buildGroupedTokenMatchCount(searchText, tokens)
         const rows = await this.db
-            .select({ id: tags.linkId })
+            .selectDistinct({ id: tags.linkId })
             .from(tags)
             .innerJoin(
                 links,
@@ -127,17 +112,10 @@ export class SearchRepository {
             .where(
                 and(
                     eq(tags.userId, userId),
-                    ...buildLinkScopeConditions(userId, options.scope),
+                    ...buildLinkScopeConditions(userId, scope),
                     keyword,
                 ),
             )
-            .groupBy(tags.linkId, links.createdAt)
-            .orderBy(
-                ...(matchCount ? [desc(matchCount)] : []),
-                desc(links.createdAt),
-                desc(tags.linkId),
-            )
-            .limit(options.limit)
 
         return rows.map((row) => row.id)
     }
@@ -145,14 +123,13 @@ export class SearchRepository {
     async findFolderKeywordCandidateIds(
         userId: number,
         tokens: readonly string[],
-        options: SearchCandidateOptions,
+        scope: ListLinksQueryInput,
     ): Promise<number[]> {
         const searchText = normalizedSearchText([folders.name])
         const keyword = this.buildTokenKeywordCondition(searchText, tokens)
 
         if (!keyword) return []
 
-        const matchCount = this.buildTokenMatchCount(searchText, tokens)
         const rows = await this.db
             .select({ id: links.id })
             .from(links)
@@ -164,18 +141,7 @@ export class SearchRepository {
                     isNull(folders.deletedAt),
                 ),
             )
-            .where(
-                and(
-                    ...buildLinkScopeConditions(userId, options.scope),
-                    keyword,
-                ),
-            )
-            .orderBy(
-                ...(matchCount ? [desc(matchCount)] : []),
-                desc(links.createdAt),
-                desc(links.id),
-            )
-            .limit(options.limit)
+            .where(and(...buildLinkScopeConditions(userId, scope), keyword))
 
         return rows.map((row) => row.id)
     }
@@ -183,7 +149,7 @@ export class SearchRepository {
     async findContentCandidateIds(
         userId: number,
         tokens: readonly string[],
-        options: SearchCandidateOptions,
+        scope: ListLinksQueryInput,
     ): Promise<number[]> {
         const searchText = normalizedSearchText([
             links.aiSummary,
@@ -197,22 +163,10 @@ export class SearchRepository {
 
         if (!keyword) return []
 
-        const matchCount = this.buildTokenMatchCount(searchText, tokens)
         const rows = await this.db
             .select({ id: links.id })
             .from(links)
-            .where(
-                and(
-                    ...buildLinkScopeConditions(userId, options.scope),
-                    keyword,
-                ),
-            )
-            .orderBy(
-                ...(matchCount ? [desc(matchCount)] : []),
-                desc(links.createdAt),
-                desc(links.id),
-            )
-            .limit(options.limit)
+            .where(and(...buildLinkScopeConditions(userId, scope), keyword))
 
         return rows.map((row) => row.id)
     }
@@ -265,7 +219,7 @@ export class SearchRepository {
             .where(
                 and(
                     ...buildLinkScopeConditions(userId, scope),
-                    inArray(links.id, [...ids]),
+                    sql`${links.id} = any(${sql.param(ids)}::bigint[])`,
                 ),
             )
 
@@ -279,7 +233,10 @@ export class SearchRepository {
             })
             .from(tags)
             .where(
-                and(eq(tags.userId, userId), inArray(tags.linkId, activeIds)),
+                and(
+                    eq(tags.userId, userId),
+                    sql`${tags.linkId} = any(${sql.param(activeIds)}::bigint[])`,
+                ),
             )
             .orderBy(asc(tags.sortOrder), asc(tags.id))
         const tagsByLinkId = new Map<number, string[]>()
@@ -300,45 +257,10 @@ export class SearchRepository {
         searchText: SQL<string>,
         tokens: readonly string[],
     ): SQL | undefined {
-        const uniqueTokens = [...new Set(tokens.filter(Boolean))]
-        if (uniqueTokens.length === 0) return undefined
+        if (!tokens.length) return undefined
 
-        return or(
-            ...uniqueTokens.map(
-                (token) => sql`${searchText} like ${`%${token}%`}`,
-            ),
-        )
-    }
-
-    private buildTokenMatchCount(
-        searchText: SQL<string>,
-        tokens: readonly string[],
-    ): SQL<number> | undefined {
-        const uniqueTokens = [...new Set(tokens.filter(Boolean))]
-        if (uniqueTokens.length === 0) return undefined
-
-        return sql<number>`(${sql.join(
-            uniqueTokens.map(
-                (token) =>
-                    sql`case when ${searchText} like ${`%${token}%`} then 1 else 0 end`,
-            ),
-            sql.raw(' + '),
-        )})`
-    }
-
-    private buildGroupedTokenMatchCount(
-        searchText: SQL<string>,
-        tokens: readonly string[],
-    ): SQL<number> | undefined {
-        const uniqueTokens = [...new Set(tokens.filter(Boolean))]
-        if (uniqueTokens.length === 0) return undefined
-
-        return sql<number>`(${sql.join(
-            uniqueTokens.map(
-                (token) =>
-                    sql`max(case when ${searchText} like ${`%${token}%`} then 1 else 0 end)`,
-            ),
-            sql.raw(' + '),
-        )})`
+        // 토큰 수와 관계없이 SQL 파라미터 하나로 전달한다.
+        const patterns = tokens.map((token) => `%${token}%`)
+        return sql`${searchText} like any(${sql.param(patterns)}::text[])`
     }
 }

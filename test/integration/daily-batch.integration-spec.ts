@@ -130,13 +130,14 @@ describe('링크 만료와 삭제 이력 (PostgreSQL)', () => {
         expect(page.totalCount).toBe(1)
         expect(page.rows.map((row) => row.id)).toEqual([recent.id])
         await expect(
-            search.findTitleCandidateIds(3, ['match'], { scope, limit: 10 }),
+            search.findTitleCandidateIds(3, ['match'], scope),
         ).resolves.toEqual([recent.id])
         await expect(
-            search.findTitleCandidateIds(3, ['match'], {
-                scope: listLinksQuerySchema.parse({}),
-                limit: 10,
-            }),
+            search.findTitleCandidateIds(
+                3,
+                ['match'],
+                listLinksQuerySchema.parse({}),
+            ),
         ).resolves.toEqual([active.id])
         expect((await links.countSystemFolders(3)).recentlyDeleted).toBe(1)
         expect(

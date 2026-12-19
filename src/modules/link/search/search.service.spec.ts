@@ -84,7 +84,7 @@ describe('SearchService', () => {
         )
     })
 
-    it('신호별 후보를 30개씩 조회하고 합집합을 실제 검색 범위로 hydrate한다', async () => {
+    it('키워드 전부와 벡터 상위 30개의 합집합을 같은 범위에서 조회한다', async () => {
         const input = searchInput({ folderId: 3 })
         const embedding = [1, 0]
         embeddingService.embedQuery.mockResolvedValue(embedding)
@@ -118,22 +118,22 @@ describe('SearchService', () => {
         expect(repository.findTitleCandidateIds).toHaveBeenCalledWith(
             7,
             ['nestjs', '인증'],
-            options,
+            input,
         )
         expect(repository.findTagKeywordCandidateIds).toHaveBeenCalledWith(
             7,
             ['nestjs', '인증'],
-            options,
+            input,
         )
         expect(repository.findFolderKeywordCandidateIds).toHaveBeenCalledWith(
             7,
             ['nestjs', '인증'],
-            options,
+            input,
         )
         expect(repository.findContentCandidateIds).toHaveBeenCalledWith(
             7,
             ['nestjs', '인증'],
-            options,
+            input,
         )
         expect(repository.findVectorCandidateIds).toHaveBeenCalledWith(
             7,
@@ -152,7 +152,7 @@ describe('SearchService', () => {
         )
     })
 
-    it('운영 검색 결과 집합은 관련도 상위 30개로 제한한다', async () => {
+    it('검색 결과가 30개를 넘어도 다음 페이지를 판별할 한 건을 더 조회한다', async () => {
         const input = searchInput({ q: '검색', limit: 30 })
         const ids = Array.from({ length: 40 }, (_, index) => index + 1)
         embeddingService.embedQuery.mockResolvedValue([1])
@@ -167,10 +167,10 @@ describe('SearchService', () => {
 
         const result = await service.search(7, input)
 
-        expect(result.totalCount).toBe(30)
-        expect(result.rows).toHaveLength(30)
+        expect(result.totalCount).toBe(40)
+        expect(result.rows).toHaveLength(31)
         expect(result.rows.map(({ row }) => row.id)).toEqual(
-            Array.from({ length: 30 }, (_, index) => 40 - index),
+            Array.from({ length: 31 }, (_, index) => 40 - index),
         )
     })
 
@@ -204,13 +204,12 @@ describe('SearchService', () => {
         )
     })
 
-    it('후보 조회와 점수 계산에 동일한 상위 12개 검색 토큰을 사용한다', async () => {
+    it('13번째 단어만 일치해도 후보 조회와 점수에 반영한다', async () => {
         const queryTokens = Array.from(
             { length: 13 },
-            (_, index) => `token${index + 1}`,
+            (_, index) => `token${index + 100}`,
         )
         const input = searchInput({ q: queryTokens.join(' ') })
-        const rankingTokens = queryTokens.slice(0, 12)
         embeddingService.embedQuery.mockResolvedValue([1])
         repository.findTitleCandidateIds.mockResolvedValue([1])
         repository.findFolderKeywordCandidateIds.mockResolvedValue([])
@@ -218,20 +217,21 @@ describe('SearchService', () => {
         repository.findContentCandidateIds.mockResolvedValue([])
         repository.findVectorCandidateIds.mockResolvedValue([])
         repository.findCandidates.mockResolvedValue([
-            candidate({ id: 1, title: rankingTokens.join(' ') }),
+            candidate({ id: 1, title: 'token112' }),
         ])
 
         const result = await service.search(7, input)
 
         expect(repository.findTitleCandidateIds).toHaveBeenCalledWith(
             7,
-            rankingTokens,
-            { limit: 30, scope: input },
+            queryTokens,
+            input,
         )
         expect(result.rows).toHaveLength(1)
         expect(result.rows[0].score).toBe(
             roundSearchScore(
                 SEARCH_RANKING_WEIGHTS.titleKeyword /
+                    queryTokens.length /
                     (1 - SEARCH_RANKING_WEIGHTS.embedding),
             ),
         )
@@ -311,21 +311,24 @@ describe('SearchService', () => {
     it('쿼리 임베딩 실패 시 벡터 후보 없이 키워드 검색을 계속한다', async () => {
         const input = searchInput({ q: 'NestJS' })
         embeddingService.embedQuery.mockRejectedValue(new Error('API down'))
-        repository.findTitleCandidateIds.mockResolvedValue([1])
+        repository.findTitleCandidateIds.mockResolvedValue([])
         repository.findFolderKeywordCandidateIds.mockResolvedValue([])
         repository.findTagKeywordCandidateIds.mockResolvedValue([])
-        repository.findContentCandidateIds.mockResolvedValue([])
+        repository.findContentCandidateIds.mockResolvedValue([1, 2, 3])
         repository.findCandidates.mockResolvedValue([
-            candidate({ id: 1, title: 'NestJS' }),
+            candidate({ id: 1, memo: 'NestJS' }),
+            candidate({ id: 2, aiSummary: 'NestJS' }),
+            candidate({ id: 3, originalUrl: 'https://nestjs.com' }),
         ])
 
         await expect(service.search(7, input)).resolves.toMatchObject({
-            totalCount: 1,
+            totalCount: 2,
+            rows: [{ row: { id: 2 } }, { row: { id: 1 } }],
         })
         expect(repository.findVectorCandidateIds).not.toHaveBeenCalled()
         expect(repository.findCandidates).toHaveBeenCalledWith(
             7,
-            [1],
+            [1, 2, 3],
             null,
             input,
         )

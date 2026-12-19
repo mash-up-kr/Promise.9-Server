@@ -9,7 +9,11 @@ import {
 } from './search-ranking.constant'
 
 type SearchSignalKey = keyof typeof SEARCH_RANKING_WEIGHTS
-type SearchSignals = Partial<Record<SearchSignalKey, number | null | undefined>>
+type SearchSignals = Partial<
+    Record<SearchSignalKey, number | null | undefined>
+> & {
+    memoMatch?: boolean
+}
 
 export type SearchRankingCandidate = {
     id: number
@@ -24,6 +28,7 @@ export type RankedSearchCandidate = {
 export type SearchCandidateFeatures = {
     title?: string | null
     aiSummary?: string | null
+    memo?: string | null
     folder?: string | null
     tags?: readonly string[] | null
     content?: string | null
@@ -62,7 +67,7 @@ export function rankSearchCandidates(
 function calculateVectorThreshold(
     candidates: readonly SearchRankingCandidate[],
 ): number | null {
-    // 페이지나 최종 상위 30개가 아니라 요청 범위의 후보 합집합을 사용한다.
+    // 현재 페이지와 무관하게 요청 범위의 후보 합집합을 사용한다.
     // 키워드 일치 후보의 벡터도 포함하며 계산 불가능한 신호는 제외한다.
     const similarities = candidates.flatMap(({ signals }) => {
         const similarity = signals.embedding
@@ -93,8 +98,9 @@ function calculateVectorThreshold(
 }
 
 function hasKeywordMatch(signals: SearchSignals): boolean {
-    // 기타 본문(메모·URL 등)의 일치만으로는 관련성 필터를 우회하지 않는다.
+    // 메모는 직접 일치로 보호하고 URL·도메인·페이지 설명은 순위에만 반영한다.
     return (
+        signals.memoMatch === true ||
         clampSearchSignal(signals.titleKeyword ?? undefined) > 0 ||
         clampSearchSignal(signals.summaryKeyword ?? undefined) > 0 ||
         clampSearchSignal(signals.tagKeyword ?? undefined) > 0 ||
@@ -140,15 +146,15 @@ export function queryTokenCoverage(
     query: string | null | undefined,
     target: string | null | undefined,
 ): number {
-    return queryTokenCoverageAcrossTargets(query, [target])
+    return queryTokenCoverageAcrossTargets(new Set(tokenizeLinkText(query)), [
+        target,
+    ])
 }
 
 function queryTokenCoverageAcrossTargets(
-    query: string | null | undefined,
+    queryTokens: ReadonlySet<string>,
     targets: readonly (string | null | undefined)[],
 ): number {
-    const queryTokens = new Set(tokenizeLinkText(query))
-
     if (queryTokens.size === 0) {
         return 0
     }
@@ -170,18 +176,23 @@ function normalizeKeywordTarget(text: string | null | undefined): string {
 }
 
 export function calculateSearchSignals(
-    query: string,
+    query: string | ReadonlySet<string>,
     candidate: SearchCandidateFeatures,
 ) {
+    const tokens =
+        typeof query === 'string' ? new Set(tokenizeLinkText(query)) : query
+    const coverage = (...targets: (string | null | undefined)[]) =>
+        queryTokenCoverageAcrossTargets(tokens, targets)
     return {
-        titleKeyword: queryTokenCoverage(query, candidate.title),
-        summaryKeyword: queryTokenCoverage(query, candidate.aiSummary),
-        folderKeyword: queryTokenCoverage(query, candidate.folder),
+        titleKeyword: coverage(candidate.title),
+        summaryKeyword: coverage(candidate.aiSummary),
+        folderKeyword: coverage(candidate.folder),
         tagKeyword: queryTokenCoverageAcrossTargets(
-            query,
+            tokens,
             candidate.tags ?? [],
         ),
-        contentKeyword: queryTokenCoverage(query, candidate.content),
+        memoMatch: coverage(candidate.memo) > 0,
+        contentKeyword: coverage(candidate.memo, candidate.content),
         embedding:
             typeof candidate.embeddingSimilarity !== 'number' ||
             !Number.isFinite(candidate.embeddingSimilarity)

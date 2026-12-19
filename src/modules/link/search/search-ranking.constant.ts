@@ -1,5 +1,3 @@
-export const SEARCH_QUERY_TOKEN_LIMIT = 12
-
 export const SEARCH_VECTOR_STDDEV_MULTIPLIER = 1
 
 export const SEARCH_RANKING_WEIGHTS = {
