@@ -88,6 +88,35 @@ describe('rankSearchCandidates', () => {
         expect(candidates.map(({ id }) => id)).toEqual([1, 3, 2])
     })
 
+    it('유사도가 낮아도 요약과 메모 일치를 유지하고 URL 단독 일치에는 임계값을 적용한다', () => {
+        const result = rankSearchCandidates([
+            {
+                id: 1,
+                signals: calculateSearchSignals('면접', {
+                    memo: '면접 준비',
+                    embeddingSimilarity: 0,
+                }),
+            },
+            {
+                id: 2,
+                signals: calculateSearchSignals('면접', {
+                    aiSummary: '면접 질문',
+                    embeddingSimilarity: 0,
+                }),
+            },
+            {
+                id: 3,
+                signals: calculateSearchSignals('면접', {
+                    content: 'https://example.com/면접',
+                    embeddingSimilarity: 0,
+                }),
+            },
+            { id: 4, signals: { embedding: 0.9 } },
+        ])
+        expect(result.map(({ id }) => id)).toEqual([4, 2, 1])
+        expect(result[2].score).toBe(SEARCH_RANKING_WEIGHTS.contentKeyword)
+    })
+
     it('폴더명만 일치한 후보보다 제목 일치 후보를 우선한다', () => {
         const result = rankSearchCandidates([
             { id: 1, signals: { titleKeyword: 1 } },
@@ -148,6 +177,7 @@ describe('search keyword signals', () => {
             summaryKeyword: 0.5,
             folderKeyword: 0.5,
             tagKeyword: 0.5,
+            memoMatch: false,
             contentKeyword: 0.5,
             embedding: 0.75,
         })
@@ -164,6 +194,7 @@ describe('search keyword signals', () => {
             summaryKeyword: 0,
             folderKeyword: 0,
             tagKeyword: 0,
+            memoMatch: false,
             contentKeyword: 0,
             embedding: null,
         })
