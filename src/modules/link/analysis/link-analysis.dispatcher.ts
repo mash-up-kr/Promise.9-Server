@@ -60,6 +60,10 @@ export class LinkAnalysisDispatcher implements OnModuleDestroy {
     // consumer 진입점. 메시지에 담긴 작업만 실행한다.
     // 실패가 남으면 남은 작업만 담은 메시지를 새로 발행하므로 성공한 AI 호출은 재실행되지 않는다.
     async handleRetry(message: LinkAnalysisRetryMessage): Promise<void> {
+        if (message.tasks.includes('SUMMARY')) {
+            await this.linkAnalysisService.markSummaryPending(message)
+        }
+
         const results = await this.linkAnalysisService.run(
             message,
             message.tasks,
@@ -105,11 +109,29 @@ export class LinkAnalysisDispatcher implements OnModuleDestroy {
         input: LinkAnalysisInput,
         tasks: readonly LinkAnalysisTask[],
     ): Promise<void> {
+        let summaryFailed = tasks.includes('SUMMARY')
+
         try {
             const results = await this.linkAnalysisService.run(input, tasks)
 
+            summaryFailed = results.some(
+                (result) =>
+                    result.task === 'SUMMARY' && result.status === 'FAILED',
+            )
             await this.scheduleRetry(input, results, 1)
         } catch (error) {
+            // 인라인 발행 실패는 다시 전달할 원본 메시지가 없으므로 최종 실패로 끝낸다.
+            if (summaryFailed) {
+                try {
+                    await this.linkAnalysisService.markSummaryFailed(input)
+                } catch (statusError) {
+                    this.logger.error(
+                        `AI 요약 실패 상태 저장에 실패했습니다. linkId=${input.linkId}: ${describeError(statusError)}`,
+                        describeErrorStack(statusError),
+                    )
+                }
+            }
+
             this.logger.error(
                 `링크 분석 인라인 실행이 중단되었습니다. linkId=${input.linkId}: ${describeError(error)}`,
                 describeErrorStack(error),
@@ -123,14 +145,25 @@ export class LinkAnalysisDispatcher implements OnModuleDestroy {
         results: LinkAnalysisTaskResult[],
         attempt: number,
     ): Promise<void> {
+        const summaryResult = results.find(
+            (result) => result.task === 'SUMMARY',
+        )
+
+        if (
+            summaryResult?.status === 'FAILED' &&
+            (summaryResult.kind === 'PERMANENT' ||
+                attempt >= LINK_ANALYSIS_MAX_ATTEMPTS)
+        ) {
+            await this.linkAnalysisService.markSummaryFailed(input)
+        }
+
         const failedTasks = results
             .filter(isRetryableFailure)
             .map((result) => result.task)
 
         if (failedTasks.length === 0) return
 
-        // 상한을 넘긴 실패는 재발행을 멈춘다. 각 작업의 실패 상태는 이미 실행 시점에
-        // LinkAnalysisService가 기록했으므로 여기서 다시 쓰지 않는다.
+        // 상한을 넘긴 실패는 재발행을 멈춘다. 요약은 이 시점에만 FAILED로 확정한다.
         if (attempt >= LINK_ANALYSIS_MAX_ATTEMPTS) {
             this.logger.error(
                 `링크 분석 재시도 상한을 초과했습니다. linkId=${input.linkId}, tasks=${failedTasks.join(',')}, attempt=${attempt}`,

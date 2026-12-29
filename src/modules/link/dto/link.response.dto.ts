@@ -180,7 +180,8 @@ export class LinkDetailResponseDto {
     @ApiProperty({
         enum: ['PENDING', 'SUCCESS', 'FAILED'],
         example: 'PENDING',
-        description: '요약·태그·임베딩 비동기 처리 상태',
+        description:
+            'AI 요약 처리 상태. 자동 재시도 중에도 PENDING이며 최종 실패가 확정되면 FAILED',
     })
     processingStatus!: 'PENDING' | 'SUCCESS' | 'FAILED'
 
@@ -376,7 +377,7 @@ export class LinkListItemDto {
         enum: ['PENDING', 'SUCCESS', 'FAILED'],
         example: 'SUCCESS',
         description:
-            '요약·태그·임베딩 비동기 처리 상태. 상세 응답과 같은 값이며 PENDING이면 아직 처리 중',
+            'AI 요약 처리 상태. 상세 응답과 같은 값이며 자동 재시도 대기·실행 중에도 PENDING',
     })
     processingStatus!: 'PENDING' | 'SUCCESS' | 'FAILED'
 

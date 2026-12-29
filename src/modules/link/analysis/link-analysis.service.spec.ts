@@ -9,9 +9,18 @@ import { LinkRepository, LinkUpdatePatch } from '../link.repository'
 import { LinkMetadata } from '../link.schema'
 import { LINK_ERROR } from '../link-error.constant'
 
-import { LINK_ANALYSIS_TASKS } from './link-analysis.constant'
+import {
+    LINK_ANALYSIS_MAX_ATTEMPTS,
+    LINK_ANALYSIS_TASKS,
+} from './link-analysis.constant'
+import { LinkAnalysisDispatcher } from './link-analysis.dispatcher'
+import { LinkAnalysisQueuePublisher } from './link-analysis.publisher'
 import { LinkAnalysisService } from './link-analysis.service'
-import { LinkAnalysisTask, LinkAnalysisTaskResult } from './link-analysis.type'
+import {
+    LinkAnalysisRetryMessage,
+    LinkAnalysisTask,
+    LinkAnalysisTaskResult,
+} from './link-analysis.type'
 
 const INPUT = {
     linkId: 1,
@@ -111,6 +120,93 @@ describe('LinkAnalysisService', () => {
         loggerWarnSpy.mockRestore()
     })
 
+    describe('dispatcher와 요약 상태 전이', () => {
+        let dispatcher: LinkAnalysisDispatcher
+        let publishRetry: jest.Mock<Promise<void>, [LinkAnalysisRetryMessage]>
+        let retryMessage: LinkAnalysisRetryMessage
+        let loggerLogSpy: jest.SpyInstance
+        const savedStatuses = () =>
+            updatePatches
+                .filter((patch) => patch.aiSummaryStatus !== undefined)
+                .map((patch) => patch.aiSummaryStatus)
+
+        beforeEach(() => {
+            publishRetry = jest
+                .fn<Promise<void>, [LinkAnalysisRetryMessage]>()
+                .mockImplementation((message) => {
+                    retryMessage = message
+                    return Promise.resolve()
+                })
+            dispatcher = new LinkAnalysisDispatcher(service, {
+                publishRetry,
+            } as unknown as LinkAnalysisQueuePublisher)
+            loggerLogSpy = jest
+                .spyOn(Logger.prototype, 'log')
+                .mockImplementation()
+        })
+
+        afterEach(() => {
+            loggerLogSpy.mockRestore()
+        })
+
+        it('일시 실패와 재시도 대기·실행 중에는 FAILED 없이 성공 요약을 저장한다', async () => {
+            aiService.generateLinkAnalysis
+                .mockRejectedValueOnce(new Error('first failure'))
+                .mockRejectedValueOnce(new Error('second failure'))
+
+            await dispatcher.dispatchAwaited(INPUT, ['SUMMARY'])
+            expect(savedStatuses()).toEqual([])
+            expect(publishRetry).toHaveBeenCalledTimes(1)
+
+            await dispatcher.handleRetry(retryMessage)
+            expect(savedStatuses()).toEqual(['PENDING'])
+            expect(publishRetry).toHaveBeenCalledTimes(2)
+
+            aiService.generateLinkAnalysis.mockImplementationOnce(() => {
+                expect(savedStatuses()).toEqual(['PENDING', 'PENDING'])
+                return Promise.resolve({
+                    summary: '재시도 성공 요약',
+                    tags: [],
+                    needsReview: false,
+                    reviewReason: null,
+                })
+            })
+            await dispatcher.handleRetry(retryMessage)
+
+            expect(savedStatuses()).toEqual(['PENDING', 'PENDING', 'SUCCESS'])
+            expect(updatePatches).toContainEqual(
+                expect.objectContaining({ aiSummary: '재시도 성공 요약' }),
+            )
+            expect(publishRetry).toHaveBeenCalledTimes(2)
+        })
+
+        it('시도 상한에 도달하기 전까지 PENDING을 유지하고 마지막 실패만 FAILED로 기록한다', async () => {
+            aiService.generateLinkAnalysis.mockRejectedValue(
+                new Error('provider unavailable'),
+            )
+
+            await dispatcher.dispatchAwaited(INPUT, ['SUMMARY'])
+            for (
+                let attempt = 2;
+                attempt <= LINK_ANALYSIS_MAX_ATTEMPTS;
+                attempt++
+            ) {
+                expect(savedStatuses()).not.toContain('FAILED')
+                await dispatcher.handleRetry(retryMessage)
+            }
+
+            expect(savedStatuses()).toEqual([
+                ...Array<string>(LINK_ANALYSIS_MAX_ATTEMPTS - 1).fill(
+                    'PENDING',
+                ),
+                'FAILED',
+            ])
+            expect(publishRetry).toHaveBeenCalledTimes(
+                LINK_ANALYSIS_MAX_ATTEMPTS - 1,
+            )
+        })
+    })
+
     it('전체 작업에서 수집 정보와 이미지 색상을 저장한 뒤 AI와 임베딩을 실행한다', async () => {
         linkContentService.collect.mockResolvedValueOnce({
             title: '링크 제목',
@@ -193,7 +289,7 @@ describe('LinkAnalysisService', () => {
         expect(results).toEqual([{ task: 'EMBEDDING', status: 'SUCCESS' }])
     })
 
-    it('요약 실패를 던지지 않고 RETRYABLE 결과와 FAILED 상태로 남긴다', async () => {
+    it('요약의 일시 실패는 RETRYABLE 결과로 반환하고 PENDING 상태를 유지한다', async () => {
         const error = new Error('summary failed')
         aiService.generateLinkAnalysis.mockRejectedValueOnce(error)
 
@@ -205,9 +301,7 @@ describe('LinkAnalysisService', () => {
             kind: 'RETRYABLE',
             error,
         })
-        expect(updatePatches).toEqual([
-            expect.objectContaining({ aiSummaryStatus: 'FAILED' }),
-        ])
+        expect(updatePatches).toEqual([])
     })
 
     it('선행 작업이 일시 실패하면 오래된 데이터로 임베딩하지 않고 함께 재시도한다', async () => {
@@ -266,7 +360,7 @@ describe('LinkAnalysisService', () => {
         ['크롤링 타임아웃', new BaseException(LINK_ERROR.PREVIEW_TIMEOUT)],
         ['원문 403', new BaseException(LINK_ERROR.PREVIEW_BAD_STATUS)],
     ])(
-        '%s 발생 시 FAILED를 저장하고 실패한 작업을 재시도 대상으로 남긴다',
+        '%s 발생 시 PENDING을 유지하고 실패한 작업을 재시도 대상으로 남긴다',
         async (_name, error) => {
             linkContentService.collect.mockRejectedValueOnce(error)
 
@@ -283,16 +377,12 @@ describe('LinkAnalysisService', () => {
                 }),
             ])
             expect(aiService.generateLinkAnalysis).not.toHaveBeenCalled()
-            expect(linkRepository.updateActive).toHaveBeenCalledWith(
-                INPUT.userId,
-                INPUT.linkId,
-                expect.objectContaining({ aiSummaryStatus: 'FAILED' }),
-            )
+            expect(linkRepository.updateActive).not.toHaveBeenCalled()
             expect(embeddingService.embedLink).not.toHaveBeenCalled()
         },
     )
 
-    it('영구적인 수집 실패도 PENDING을 FAILED로 변경한다', async () => {
+    it('영구적인 수집 실패는 PERMANENT로 반환해 dispatcher가 상태를 확정하게 한다', async () => {
         linkContentService.collect.mockRejectedValueOnce(
             new NotFoundException(),
         )
@@ -302,12 +392,10 @@ describe('LinkAnalysisService', () => {
         expect(findResult(results, 'SUMMARY')).toEqual(
             expect.objectContaining({ status: 'FAILED', kind: 'PERMANENT' }),
         )
-        expect(updatePatches).toEqual([
-            expect.objectContaining({ aiSummaryStatus: 'FAILED' }),
-        ])
+        expect(updatePatches).toEqual([])
     })
 
-    it('수집 실패 후 재시도가 성공하면 FAILED에서 SUCCESS로 복구한다', async () => {
+    it('수집 실패 후 재시도가 성공하면 중간 FAILED 없이 SUCCESS로 바뀐다', async () => {
         linkContentService.collect.mockRejectedValueOnce(
             new BaseException(LINK_ERROR.PREVIEW_TIMEOUT),
         )
@@ -316,7 +404,6 @@ describe('LinkAnalysisService', () => {
         await service.run(INPUT, ['SUMMARY'])
 
         expect(updatePatches).toEqual([
-            expect.objectContaining({ aiSummaryStatus: 'FAILED' }),
             expect.objectContaining({
                 aiSummaryStatus: 'SUCCESS',
                 aiSummary: '요약',
@@ -337,12 +424,9 @@ describe('LinkAnalysisService', () => {
         expect(linkRepository.updateActive).not.toHaveBeenCalled()
     })
 
-    it('실패 상태 저장 중 DB 오류가 나도 원래 수집 오류의 재시도를 유지한다', async () => {
-        const error = new BaseException(LINK_ERROR.PREVIEW_TIMEOUT)
-        linkContentService.collect.mockRejectedValueOnce(error)
-        linkRepository.updateActive.mockRejectedValueOnce(
-            new Error('DB unavailable'),
-        )
+    it('요약 저장 중 DB 오류가 나면 FAILED로 바꾸지 않고 재시도한다', async () => {
+        const error = new Error('DB unavailable')
+        linkRepository.updateActive.mockRejectedValueOnce(error)
 
         const results = await service.run(INPUT, ['SUMMARY'])
 
@@ -352,10 +436,8 @@ describe('LinkAnalysisService', () => {
             kind: 'RETRYABLE',
             error,
         })
-        expect(loggerErrorSpy).toHaveBeenCalledWith(
-            expect.stringContaining('AI 요약 실패 상태 저장에 실패했습니다'),
-            expect.any(String),
-        )
+        expect(linkRepository.updateActive).toHaveBeenCalledTimes(1)
+        expect(updatePatches).toEqual([])
     })
 
     it('4xx 태그 실패를 PERMANENT로 분류하고 요약 상태는 건드리지 않는다', async () => {
@@ -382,9 +464,7 @@ describe('LinkAnalysisService', () => {
             { task: 'SUMMARY', status: 'FAILED', kind: 'RETRYABLE', error },
             { task: 'TAGS', status: 'FAILED', kind: 'RETRYABLE', error },
         ])
-        expect(updatePatches).toEqual([
-            expect.objectContaining({ aiSummaryStatus: 'FAILED' }),
-        ])
+        expect(updatePatches).toEqual([])
     })
 
     it('검토 대상 링크는 요약, 태그를 저장하되 상태를 NEEDS_REVIEW로 남긴다', async () => {
