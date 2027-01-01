@@ -548,6 +548,7 @@ describe('LinkService 사용자 지정 제목', () => {
             expect(await service.detail(7, 42)).toMatchObject({
                 title: customTitle ?? '수집 제목',
                 customTitle,
+                collectedTitle: '수집 제목',
             })
             const result = await service.list(7, {
                 unassigned: false,
@@ -559,6 +560,28 @@ describe('LinkService 사용자 지정 제목', () => {
                 limit: 9,
             })
             expect(result.links[0].title).toBe(customTitle ?? '수집 제목')
+            expect(result.links[0]).not.toHaveProperty('collectedTitle')
         },
     )
+
+    it('제목을 수집하기 전이면 상세의 수집 제목은 null이다', async () => {
+        const { service, repository } = build()
+        repository.findOwned.mockResolvedValue({
+            id: 42,
+            userId: 7,
+            originalUrl: 'https://example.com',
+            title: null,
+            customTitle: '내 제목',
+            folderId: null,
+            metadata: null,
+            createdAt: new Date(),
+            aiSummaryStatus: 'PENDING',
+        })
+        expect(await service.detail(7, 42)).toMatchObject({
+            title: '내 제목',
+            customTitle: '내 제목',
+            collectedTitle: null,
+            processingStatus: 'PENDING',
+        })
+    })
 })

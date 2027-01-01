@@ -110,6 +110,7 @@ export class LinkService {
             thumbnailUrl: pickThumbnailUrl(link.metadata),
             title: pickLinkTitle(link),
             customTitle: link.customTitle,
+            collectedTitle: link.title,
             source: link.domain,
             // 발행 시각은 별도 컬럼 없이 메타데이터에서 다룰 예정 — 현재는 null
             publishedAt: null,

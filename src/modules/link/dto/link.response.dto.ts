@@ -142,6 +142,14 @@ export class LinkDetailResponseDto {
     })
     title!: string | null
 
+    @ApiProperty({
+        type: String,
+        example: TITLE_EXAMPLE,
+        nullable: true,
+        description: '수집 제목. 수집 전이거나 수집하지 못했으면 null',
+    })
+    collectedTitle!: string | null
+
     @ApiProperty({ example: 'toss.tech', nullable: true, description: '출처' })
     source!: string | null
 
