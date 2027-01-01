@@ -121,6 +121,7 @@ const LINK_DETAIL_DESCRIPTION = `
 - \`publishedAt\`은 후속 구현입니다.
 - 연관 링크는 같은 폴더·태그·제목·저장된 임베딩 유사도의 기본 가중치로 상위 5개를 반환합니다.
 - 연관 링크 후보 조회에 실패해도 상세 조회는 성공하며 \`relatedLinks: []\`로 반환합니다.
+- \`collectedTitle\`은 사용자 지정 제목과 별개인 수집 제목이며, 수집 전이거나 수집하지 못했으면 \`null\`입니다.
 - 응답 Example은 모든 비동기 처리가 완료된 **목표 계약**을 보여줍니다.
 `
 
@@ -241,6 +242,7 @@ const LINK_DETAIL_RESPONSE_EXAMPLE = {
     },
     thumbnailUrl: THUMBNAIL_EXAMPLE,
     title: '신입 디자이너가 알아야 할 실험 설계 팁',
+    collectedTitle: '신입 디자이너가 알아야 할 실험 설계 팁',
     source: 'toss.tech',
     publishedAt: '2026-06-19T00:00:00.000Z',
     savedAt: TIMESTAMP_EXAMPLE,

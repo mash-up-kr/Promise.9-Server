@@ -210,6 +210,7 @@ GET /links/{linkId}
         "thumbnailUrl": "https://static.example.com/thumbnail.png",
         "title": "신입 디자이너가 알아야 할 실험 설계 팁",
         "customTitle": null,
+        "collectedTitle": "신입 디자이너가 알아야 할 실험 설계 팁",
         "source": "toss.tech",
         "publishedAt": "2026-06-19T00:00:00.000Z",
         "savedAt": "2026-07-13T00:00:00.000Z",
@@ -239,6 +240,8 @@ GET /links/{linkId}
 
 - `title`은 최종 표시 제목이며, 제목이 없으면 `null`이다. 제목 선택 규칙은 [사용자 지정 제목 정책](../policy/link.md#6-사용자-지정-제목-정책)을 따른다.
 - `customTitle`은 사용자 지정 제목이며, 설정하지 않았거나 해제했으면 `null`이다.
+- `collectedTitle`은 링크에서 수집한 제목(`links.title`)이며, 수집 전이거나 수집하지 못했으면 `null`이다. 상세 응답에만 포함한다.
+- 앱은 제목 입력칸을 비웠을 때 `collectedTitle`을 흐린 글씨로 보여 주고, `processingStatus`가 `PENDING`일 때 `collectedTitle`이 `null`인지로 제목 수집 전후를 판단한다. 제목이 없는 페이지는 수집한 뒤에도 `null`이므로 이 값만으로 수집 완료를 확정할 수는 없다.
 
 ### 비동기 처리 중 응답
 
