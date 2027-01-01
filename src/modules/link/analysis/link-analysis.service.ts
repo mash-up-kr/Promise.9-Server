@@ -66,12 +66,6 @@ export class LinkAnalysisService {
         const collection = await this.collectIfNeeded(input, requested)
 
         if (collection.status === 'FAILED') {
-            // 요약 실행 전 수집 오류·타임아웃도 대기 상태를 끝낸다.
-            // TAGS만 재시도하는 경우에는 이미 성공한 요약 상태를 바꾸지 않는다.
-            if (requested.has('SUMMARY')) {
-                await this.markSummaryFailedSafe(input)
-            }
-
             // 수집 결과가 필요한 작업은 URL만으로 실행하지 않고 같은 수집 오류를 남긴다.
             // dispatcher가 요청된 작업만 재발행하므로 단독 SUMMARY/TAGS 재시도도 보존된다.
             const failedResults = LINK_ANALYSIS_COLLECTION_TASKS.filter(
@@ -159,10 +153,6 @@ export class LinkAnalysisService {
         try {
             analysis = await this.aiService.generateLinkAnalysis(aiInput)
         } catch (error) {
-            if (aiTasks.includes('SUMMARY')) {
-                await this.markSummaryFailedSafe(input)
-            }
-
             return aiTasks.map((task) =>
                 this.toFailedTaskResult(input, task, error),
             )
@@ -351,24 +341,17 @@ export class LinkAnalysisService {
         await this.extractAndSaveImageColor(input, content.image ?? null)
     }
 
-    // 요약 저장 실패는 상태를 FAILED로 남긴 뒤 예외를 다시 던져 재시도 판단을 runTask에 맡긴다.
+    // 저장 실패는 runTask에서 결과로 반환하고, 최종 실패 여부는 dispatcher가 결정한다.
     // 검토 대상이면 SUCCESS 대신 NEEDS_REVIEW를 기록해 개발자가 상태로 조회할 수 있게 한다.
     private async saveSummary(
         input: LinkAnalysisInput,
         analysis: AiLinkAnalysisResult,
     ): Promise<void> {
-        try {
-            await this.linkRepository.updateActive(input.userId, input.linkId, {
-                aiSummary: analysis.summary,
-                aiSummaryStatus: analysis.needsReview
-                    ? 'NEEDS_REVIEW'
-                    : 'SUCCESS',
-                updatedAt: new Date(),
-            })
-        } catch (error) {
-            await this.markSummaryFailedSafe(input)
-            throw error
-        }
+        await this.linkRepository.updateActive(input.userId, input.linkId, {
+            aiSummary: analysis.summary,
+            aiSummaryStatus: analysis.needsReview ? 'NEEDS_REVIEW' : 'SUCCESS',
+            updatedAt: new Date(),
+        })
     }
 
     private async saveTags(
@@ -447,20 +430,16 @@ export class LinkAnalysisService {
         )
     }
 
-    private async markSummaryFailedSafe(
-        input: LinkAnalysisInput,
-    ): Promise<void> {
-        try {
-            await this.markSummaryFailed(input)
-        } catch (error) {
-            this.logger.error(
-                `AI 요약 실패 상태 저장에 실패했습니다. linkId=${input.linkId}: ${describeError(error)}`,
-                describeErrorStack(error),
-            )
-        }
+    // 이전 버전에서 FAILED로 기록한 재시도도 실행 전에 처리 중 상태로 복구한다.
+    async markSummaryPending(input: LinkAnalysisInput): Promise<void> {
+        await this.linkRepository.updateActive(input.userId, input.linkId, {
+            aiSummaryStatus: 'PENDING',
+            updatedAt: new Date(),
+        })
     }
 
-    private async markSummaryFailed(input: LinkAnalysisInput): Promise<void> {
+    // 재시도 종료 또는 분석 불가가 확정된 경우에만 호출한다.
+    async markSummaryFailed(input: LinkAnalysisInput): Promise<void> {
         await this.linkRepository.updateActive(input.userId, input.linkId, {
             aiSummaryStatus: 'FAILED',
             updatedAt: new Date(),

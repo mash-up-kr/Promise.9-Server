@@ -37,8 +37,8 @@ export type LinkAnalysisRetryMessage = {
     userId: number
     url: string
     tasks: LinkAnalysisTask[]
-    // 인라인 시도를 1로 세는 누적 시도 횟수. 관측과 로그 상관관계 확인에만 쓰고,
-    // 실제 재시도 상한은 SQS redrive maxReceiveCount가 결정한다.
+    // 인라인 시도를 1로 세는 누적 시도 횟수. dispatcher가 이 값으로 재발행 상한을 판단한다.
+    // 처리 중 예외로 같은 메시지가 다시 전달되는 횟수는 SQS redrive 설정이 제한한다.
     attempt: number
 }
 
