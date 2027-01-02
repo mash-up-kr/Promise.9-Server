@@ -82,6 +82,27 @@ describe('Instagram captioned 수집', () => {
         },
     )
 
+    it.each([
+        ['.\n\n성수동 카페 5곳', '성수동 카페 5곳'],
+        ['🍓\n딸기 케이크', '딸기 케이크'],
+        ['🍓', '🍓'],
+    ])(
+        '첫 줄이 기호여도 캡션을 보존하고 제목으로 %s를 처리한다',
+        (caption, title) => {
+            const post = normalizeInstagramContent(
+                new URL('https://instagram.com/p/example/'),
+                {
+                    title: null,
+                    description: null,
+                    content: captioned(caption),
+                    imageLinks: [],
+                },
+            )
+            expect(post.title).toBe(title)
+            expect(post.description).toBe(caption)
+        },
+    )
+
     it('제목의 100자 경계에서 이모지를 나누지 않는다', () => {
         const result = normalizeInstagramContent(
             new URL('https://instagram.com/p/DW04l9PES8g/'),

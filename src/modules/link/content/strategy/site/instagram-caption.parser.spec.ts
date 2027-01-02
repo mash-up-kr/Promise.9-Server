@@ -1,183 +1,134 @@
 import { parseInstagramCaption } from './instagram-caption.parser'
 
-const page = (caption: string) => `vgp.seoul
-
-서울 - Seoul
-
+// 실제 embed 구조에서 계정명과 본문을 바꾼 예시. 빈 줄도 단락의 일부다.
+const hiddenLikes = String.raw`city\_guide
+Seoul
 View profile
+city\_guide
+42 posts · 3K followers
+View more on Instagram
+city\_guide
 
-1,977 likes
+비 오는 날 걷는 길
 
-vgp.seoul
+@city\_guide #산책
 
-${caption}
+View all 2 comments
+Add a comment…*Instagram*`
 
-View all 48 comments
+const reel = `film.club
+Original audio
+View profile
+Play
+Watch on Instagram
+film.club
+42 posts · 3K followers
+View more on Instagram
+Follow
+Like
+Comment
+Share
+Save
+291 likes
+film.club
+이번 주 상영작
+View all 3 comments
+reader
+다음 주에도 상영하나요?
+Add a comment...
+Instagram`
 
-Add a comment...*Instagram*`
+describe('Instagram 캡션 추출', () => {
+    it('좋아요를 숨긴 게시물에서 단락과 계정 언급을 보존한다', () => {
+        expect(parseInstagramCaption(hiddenLikes)).toBe(
+            '비 오는 날 걷는 길\n\n@city_guide #산책',
+        )
+    })
 
-describe('parseInstagramCaption', () => {
-    it.each([
-        'travel\\_bonyoandlif\\_e\\_scape',
-        'travel\\_bonyo and lif\\_e\\_scape',
-        '서로 다른 표시 이름',
-        'a'.repeat(61),
-    ])('상단 표시 %s와 캡션 계정명이 달라도 본문을 추출한다', (header) => {
-        // DdEfm89GVKh의 실제 응답 구조. 본문은 회귀 검증용으로 축약한다.
-        const text = [
-            header,
-            '3,971 followers',
-            'View profile',
-            '3,877 likes',
-            'travel\\_bonyo',
-            '스케일 큰 방탈출 찾고있다면 저장해두세요‼️🔐',
-            '@travel\\_bonyo #방탈출',
-            'View all 1,795 comments',
-            'Add a comment...*Instagram*',
-        ].join('\n\n')
+    it('릴스의 반응 버튼과 다른 사람의 댓글을 모두 제외한다', () => {
+        expect(parseInstagramCaption(reel)).toBe('이번 주 상영작')
+    })
+
+    it('캡션에 인용한 UI 문구는 댓글 영역과 구분한다', () => {
+        const text = `author
+View profile
+1 like
+author
+View profile
+123 likes
+View all 3 comments
+
+이 문구가 보이면 참여 완료
+View all 1 comment
+Add a comment…`
         expect(parseInstagramCaption(text)).toBe(
-            '스케일 큰 방탈출 찾고있다면 저장해두세요‼️🔐\n\n@travel_bonyo #방탈출',
+            'View profile\n123 likes\nView all 3 comments\n\n이 문구가 보이면 참여 완료',
         )
     })
 
-    it('캡션 작성자에 인증 배지가 있어도 상단 이름과 비교하지 않는다', () => {
-        expect(
-            parseInstagramCaption(
-                page('캡션').replace(
-                    '\nvgp.seoul\n',
-                    '\nother_author*Verified*\n',
-                ),
-            ),
-        ).toBe('캡션')
-    })
-
-    it('좋아요 다음에 계정명 없이 UI 문구가 나오면 거부한다', () => {
-        expect(
-            parseInstagramCaption(
-                page('캡션').replace(
-                    '\nvgp.seoul\n',
-                    '\nView more on Instagram\n',
-                ),
-            ),
-        ).toBeNull()
-    })
-
-    it('일반 게시물의 좋아요·버튼·작성자 문구를 제외한다', () => {
-        expect(parseInstagramCaption(page('카페 소개\n\n주소와 #태그'))).toBe(
-            '카페 소개\n\n주소와 #태그',
-        )
-    })
-
-    it('인증 배지가 붙은 릴스의 긴 캡션과 단락을 보존한다', () => {
-        const caption =
-            '얼음 소개 🧊\n\n' + '본문 '.repeat(600).trimEnd() + '\n#Science'
-        expect(
-            parseInstagramCaption(
-                page(caption)
-                    .replace('vgp.seoul\n', 'vgp.seoul*Verified*\n')
-                    .replace('서울 - Seoul', 'Original audio'),
-            ),
-        ).toBe(caption.trim())
-    })
-
-    it('음악 재생 버튼이 좋아요 앞에 들어가도 캡션만 추출한다', () => {
-        expect(
-            parseInstagramCaption(
-                page('가방 소개').replace(
-                    'View profile',
-                    'View profile\n\n*Play*Watch on Instagram',
-                ),
-            ),
-        ).toBe('가방 소개')
-    })
-
-    it('프로필 카드와 버튼이 추가되고 빈 줄이 없는 실제 응답 형식을 처리한다', () => {
+    it('공동 작성자 표기와 인증 배지가 있어도 캡션을 찾는다', () => {
         const text = [
-            'lyssamariexo',
-            'Gigi Perez · Sailor Song',
+            'collab and studio',
             'View profile',
-            'Play',
-            'Watch on Instagram',
-            'lyssamariexo',
-            '1,754 posts · 144K followers',
-            'View more on Instagram',
-            'Like',
-            'Comment',
-            'Share',
-            'Save',
-            '195 likes',
-            'lyssamariexo',
-            '추억을 남기는 여행 🥹💕',
-            'ad //',
-            '@example',
-            '#여행',
-            'View all 6 comments',
-            'Add a comment...',
-            'Instagram',
-        ].join('\n')
-        expect(parseInstagramCaption(text)).toBe(
-            '추억을 남기는 여행 🥹💕\nad //\n@example\n#여행',
-        )
-    })
-
-    it('캡션 안에 등장한 UI와 같은 문구는 삭제하지 않는다', () => {
-        const caption =
-            'View profile\n\n1,977 likes\nView all 48 comments\n\n내가 쓴 문구'
-        expect(parseInstagramCaption(page(caption))).toBe(caption)
-    })
-
-    it('인용부호와 사용자 이름 및 해시태그를 유지한다', () => {
-        const caption = '그는 “안녕”이라고 말했다.\n@friend #태그'
-        expect(parseInstagramCaption(page(caption))).toBe(caption)
-    })
-
-    it('댓글 목록 링크가 없어도 캡션만 반환한다', () => {
-        expect(
-            parseInstagramCaption(
-                page('캡션').replace('\n\nView all 48 comments', ''),
-            ),
-        ).toBe('캡션')
-    })
-
-    it('단수 like와 소수 약식 개수 표시를 처리한다', () => {
-        for (const likes of [
-            '1 like',
+            '*Play*Watch on Instagram',
             '2.1K likes',
-            'Be the first to like this',
-        ]) {
-            expect(
-                parseInstagramCaption(
-                    page('캡션').replace('1,977 likes', likes),
-                ),
-            ).toBe('캡션')
-        }
+            'studio*Verified*',
+            '오늘의 작업  ',
+            'View all 1 comment',
+            'Instagram',
+        ].join('\r\n')
+        expect(parseInstagramCaption(text)).toBe('오늘의 작업')
     })
 
-    it('Markdown으로 이스케이프된 계정명과 캡션을 처리한다', () => {
-        const text = page('my\\_tag #여행').replace(
-            /vgp\.seoul/g,
-            'my\\_account',
-        )
-        expect(parseInstagramCaption(text)).toBe('my_tag #여행')
+    it('작성자 표시가 빠져도 영문 첫 줄을 임의로 버리지 않는다', () => {
+        const text = `View more on Instagram
+Hello
+두 번째 줄
+Add a comment...`
+        expect(parseInstagramCaption(text)).toBe('Hello\n두 번째 줄')
     })
 
-    it('CRLF와 줄 끝 공백을 정리한다', () => {
-        expect(
-            parseInstagramCaption(
-                page('캡션  \n\n본문').replace(/\n/g, '\r\n'),
-            ),
-        ).toBe('캡션\n\n본문')
+    it('작성자 뒤에 나오는 한 단어 캡션은 버튼으로 처리하지 않는다', () => {
+        const text = `studio
+View profile
+Be the first to like this
+studio
+Save
+Add a comment...`
+        expect(parseInstagramCaption(text)).toBe('Save')
+    })
+
+    it('프로필과 좋아요가 생략된 게시물도 댓글 링크까지 읽는다', () => {
+        const text = `writer
+View more on Instagram
+writer
+🍓
+View all 48 comments`
+        expect(parseInstagramCaption(text)).toBe('🍓')
     })
 
     it.each([
-        null,
-        '',
-        page(''),
-        page('캡션').replace('View profile', 'Unknown header'),
-        page('캡션').replace('Add a comment...*Instagram*', 'Unknown footer'),
-        'vgp.seoul\n서울 - Seoul\nView profile\nvgp.seoul\n778 posts · 24K followers\nLike\nComment\n1,977 likes\nAdd a comment...\nInstagram',
-        'Sign up for Instagram to stay in the loop.\nView profile\n1,977 likes',
-    ])('형식이 불명확하거나 캡션이 없으면 null을 반환한다', (text) => {
+        [
+            '공통 화면',
+            'Instagram\nView this post on Instagram\nA post shared by example\nInstagram',
+        ],
+        [
+            '버튼과 좋아요만 남은 화면',
+            'View profile\nView more on Instagram\nPlay\n291 likes\nAdd a comment...',
+        ],
+        [
+            '프로필 카드만 있는 화면',
+            'View more on Instagram\nwriter\n42 posts · 3K followers\nLike\nComment\nShare\nSave\nAdd a comment…',
+        ],
+        [
+            '댓글만 있는 게시물',
+            'View more on Instagram\nwriter\nView all 2 comments\nreader\n다른 사람의 댓글\nAdd a comment...',
+        ],
+        [
+            '캡션 끝을 확인할 수 없는 응답',
+            'View profile\n1 like\nwriter\n본문\n알 수 없는 하단 영역',
+        ],
+    ])('%s에서는 캡션을 반환하지 않는다', (_, text) => {
         expect(parseInstagramCaption(text)).toBeNull()
     })
 })
